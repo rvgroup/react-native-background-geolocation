@@ -12,11 +12,6 @@
 #else
 #import <React/RCTLog.h>
 #endif
-#if __has_include("RCTEventDispatcher.h")
-#import "RCTEventDispatcher.h"
-#else
-#import <React/RCTEventDispatcher.h>
-#endif
 #import "MAURConfig.h"
 #import "MAURBackgroundGeolocationFacade.h"
 #import "MAURBackgroundTaskManager.h"
@@ -30,10 +25,51 @@
     __weak id<UNUserNotificationCenterDelegate> prevNotificationDelegate;
 }
 
-@synthesize bridge = _bridge;
-
 RCT_EXPORT_MODULE();
 
++ (BOOL)requiresMainQueueSetup
+{
+    return NO;
+}
+
+- (NSArray<NSString *> *)supportedEvents
+{
+    return @[
+        @"location",
+        @"stationary",
+        @"activity",
+        @"start",
+        @"stop",
+        @"error",
+        @"authorization",
+        @"foreground",
+        @"background",
+        @"abort_requested",
+        @"http_authorization"
+    ];
+}
+
+- (void)startObserving
+{
+    // Events are produced by the location facade; no native subscription is
+    // required here.
+}
+
+- (void)stopObserving
+{
+    // Keep the tracking service alive when JS listeners are removed.
+}
+
+- (void)invalidate
+{
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [super invalidate];
+}
+
+- (void)dealloc
+{
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
 
 -(instancetype)init
 {
@@ -262,26 +298,22 @@ RCT_EXPORT_METHOD(forceSync:(RCTResponseSenderBlock)success failure:(RCTResponse
 
 -(void) sendEvent:(NSString*)name
 {
-    NSString *event = [NSString stringWithFormat:@"%@", name];
-    [_bridge.eventDispatcher sendDeviceEventWithName:event body:[NSNull null]];
+    [self sendEventWithName:name body:[NSNull null]];
 }
 
 -(void) sendEvent:(NSString*)name resultAsDictionary:(NSDictionary*)resultAsDictionary
 {
-    NSString *event = [NSString stringWithFormat:@"%@", name];
-    [_bridge.eventDispatcher sendDeviceEventWithName:event body:resultAsDictionary];
+    [self sendEventWithName:name body:resultAsDictionary];
 }
 
 -(void) sendEvent:(NSString*)name resultAsArray:(NSArray*)resultAsArray
 {
-    NSString *event = [NSString stringWithFormat:@"%@", name];
-    [_bridge.eventDispatcher sendDeviceEventWithName:event body:resultAsArray];
+    [self sendEventWithName:name body:resultAsArray];
 }
 
 -(void) sendEvent:(NSString*)name resultAsNumber:(NSNumber*)resultAsNumber
 {
-    NSString *event = [NSString stringWithFormat:@"%@", name];
-    [_bridge.eventDispatcher sendDeviceEventWithName:event body:resultAsNumber];
+    [self sendEventWithName:name body:resultAsNumber];
 }
 
 - (NSDictionary*) errorToDictionary:(NSInteger)code message:(NSString*)message cause:(NSError*)error
@@ -377,7 +409,7 @@ RCT_EXPORT_METHOD(forceSync:(RCTResponseSenderBlock)success failure:(RCTResponse
 {
     RCTLogInfo(@"RCTBackgroundGeoLocation abort requested by the server");
     
-    if (_bridge)
+    if (self.bridge)
     {
         [self sendEvent:@"abort_requested"];
     }
@@ -391,7 +423,7 @@ RCT_EXPORT_METHOD(forceSync:(RCTResponseSenderBlock)success failure:(RCTResponse
 {
     RCTLogInfo(@"RCTBackgroundGeoLocation http authorization");
     
-    if (_bridge)
+    if (self.bridge)
     {
         [self sendEvent:@"http_authorization"];
     }
@@ -433,12 +465,20 @@ RCT_EXPORT_METHOD(forceSync:(RCTResponseSenderBlock)success failure:(RCTResponse
         // Give other delegates (like FCM) the chance to process this notification
         
         [prevNotificationDelegate userNotificationCenter:center willPresentNotification:notification withCompletionHandler:^(UNNotificationPresentationOptions options) {
-            completionHandler(UNNotificationPresentationOptionAlert);
+            if (@available(iOS 14.0, *)) {
+                completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList);
+            } else {
+                completionHandler(UNNotificationPresentationOptionAlert);
+            }
         }];
     }
     else
     {
-        completionHandler(UNNotificationPresentationOptionAlert);
+        if (@available(iOS 14.0, *)) {
+            completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList);
+        } else {
+            completionHandler(UNNotificationPresentationOptionAlert);
+        }
     }
 }
 
@@ -446,10 +486,6 @@ RCT_EXPORT_METHOD(forceSync:(RCTResponseSenderBlock)success failure:(RCTResponse
 {
     RCTLogInfo(@"RCTBackgroundGeoLocation appTerminate");
     [facade onAppTerminate];
-}
-
-+(BOOL)requiresMainQueueSetup {
-    return NO;
 }
 
 @end

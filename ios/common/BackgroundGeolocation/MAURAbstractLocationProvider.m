@@ -7,10 +7,9 @@
 //
 
 #import "MAURAbstractLocationProvider.h"
+#import <UserNotifications/UserNotifications.h>
 
-@implementation MAURAbstractLocationProvider {
-    UILocalNotification *localNotification;
-}
+@implementation MAURAbstractLocationProvider
 
 @synthesize delegate;
 
@@ -27,17 +26,22 @@
         return self;
     }
     
-    localNotification = [[UILocalNotification alloc] init];
-    localNotification.timeZone = [NSTimeZone defaultTimeZone];
-    
     return self;
 }
 
 - (void) notify:(NSString*)message
 {
-    localNotification.fireDate = [NSDate date];
-    localNotification.alertBody = message;
-    [[UIApplication sharedApplication] scheduleLocalNotification:localNotification];
+    if (@available(iOS 10.0, *)) {
+        UNMutableNotificationContent *content = [[UNMutableNotificationContent alloc] init];
+        content.body = message;
+        content.sound = nil;
+
+        UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:[[NSUUID UUID] UUIDString]
+                                                                              content:content
+                                                                              trigger:nil];
+        [[UNUserNotificationCenter currentNotificationCenter] addNotificationRequest:request
+                                                               withCompletionHandler:nil];
+    }
 }
 
 - (void) onTerminate

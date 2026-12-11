@@ -34,6 +34,9 @@ static NSString *const Domain = @"com.marianhello";
         if (SYSTEM_VERSION_GREATER_THAN_OR_EQUAL_TO(@"9.0")) {
             locationManager.allowsBackgroundLocationUpdates = YES;
         }
+        if (@available(iOS 11.0, *)) {
+            locationManager.showsBackgroundLocationIndicator = YES;
+        }
 
         locationManager.delegate = self;
         locationManager.desiredAccuracy = kCLLocationAccuracyBest;
@@ -46,46 +49,44 @@ static NSString *const Domain = @"com.marianhello";
     NSAssert([NSThread isMainThread], @"%@ %@", TAG, @"should only be called from the main thread.");
 
     NSUInteger authStatus;
-    
-    if ([CLLocationManager respondsToSelector:@selector(authorizationStatus)]) { // iOS 4.2+
-        authStatus = [CLLocationManager authorizationStatus];
-        
-        if (authStatus == kCLAuthorizationStatusDenied) {
-            if (outError != NULL) {
-                NSDictionary *errorDictionary = @{
-                                                  NSLocalizedDescriptionKey: NSLocalizedString(@LOCATION_DENIED, nil)
-                                                  };
 
-                *outError = [NSError errorWithDomain:Domain code:MAURBGPermissionDenied userInfo:errorDictionary];
-            }
-            
-            return NO;
-        }
-        
-        if (authStatus == kCLAuthorizationStatusRestricted) {
-            if (outError != NULL) {
-                NSDictionary *errorDictionary = @{
-                                                  NSLocalizedDescriptionKey: NSLocalizedString(@LOCATION_RESTRICTED, nil)
-                                                  };
-                *outError = [NSError errorWithDomain:Domain code:MAURBGPermissionDenied userInfo:errorDictionary];
-            }
-            
-            return NO;
-        }
-        
-#ifdef __IPHONE_8_0
-        // we do startUpdatingLocation even though we might not get permissions granted
-        // we can stop later on when recieved callback on user denial
-        // it's neccessary to start call startUpdatingLocation in iOS < 8.0 to show user prompt!
-        
-        if (authStatus == kCLAuthorizationStatusNotDetermined) {
-            if ([locationManager respondsToSelector:@selector(requestAlwaysAuthorization)]) {  //iOS 8.0+
-                [locationManager requestAlwaysAuthorization];
-            }
-        }
-#endif
+    if (@available(iOS 14.0, *)) {
+        authStatus = locationManager.authorizationStatus;
+    } else if ([CLLocationManager respondsToSelector:@selector(authorizationStatus)]) {
+        authStatus = [CLLocationManager authorizationStatus];
+    } else {
+        authStatus = kCLAuthorizationStatusNotDetermined;
     }
-    
+
+    if (authStatus == kCLAuthorizationStatusDenied) {
+        if (outError != NULL) {
+            NSDictionary *errorDictionary = @{
+                                              NSLocalizedDescriptionKey: NSLocalizedString(@LOCATION_DENIED, nil)
+                                              };
+
+            *outError = [NSError errorWithDomain:Domain code:MAURBGPermissionDenied userInfo:errorDictionary];
+        }
+
+        return NO;
+    }
+
+    if (authStatus == kCLAuthorizationStatusRestricted) {
+        if (outError != NULL) {
+            NSDictionary *errorDictionary = @{
+                                              NSLocalizedDescriptionKey: NSLocalizedString(@LOCATION_RESTRICTED, nil)
+                                              };
+            *outError = [NSError errorWithDomain:Domain code:MAURBGPermissionDenied userInfo:errorDictionary];
+        }
+
+        return NO;
+    }
+
+    if (authStatus == kCLAuthorizationStatusNotDetermined) {
+        if ([locationManager respondsToSelector:@selector(requestAlwaysAuthorization)]) {
+            [locationManager requestAlwaysAuthorization];
+        }
+    }
+
     [locationManager startUpdatingLocation];
     return YES;
 }
@@ -215,8 +216,24 @@ static NSString *const Domain = @"com.marianhello";
 
 - (void) locationManager:(CLLocationManager *)manager didChangeAuthorizationStatus:(CLAuthorizationStatus)status
 {
+    if (@available(iOS 14.0, *)) {
+        // The modern delegate method is used on iOS 14+.
+        return;
+    }
+    [self notifyAuthorizationStatus:status];
+}
+
+- (void) locationManagerDidChangeAuthorization:(CLLocationManager *)manager
+{
+    if (@available(iOS 14.0, *)) {
+        [self notifyAuthorizationStatus:manager.authorizationStatus];
+    }
+}
+
+- (void) notifyAuthorizationStatus:(CLAuthorizationStatus)status
+{
     MAURLocationAuthorizationStatus authStatus;
-    
+
     switch(status) {
         case kCLAuthorizationStatusRestricted:
         case kCLAuthorizationStatusDenied:

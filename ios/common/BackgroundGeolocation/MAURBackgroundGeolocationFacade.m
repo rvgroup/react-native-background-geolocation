@@ -13,6 +13,7 @@
 #import <UIKit/UIKit.h>
 #import <CoreLocation/CoreLocation.h>
 #import <AudioToolbox/AudioToolbox.h>
+#import <UserNotifications/UserNotifications.h>
 #import "MAURBackgroundGeolocationFacade.h"
 #import "MAURPostLocationTask.h"
 #import "MAURSQLiteConfigurationDAO.h"
@@ -52,8 +53,6 @@ FMDBLogger *sqliteLogger;
     BOOL isStarted;
     MAUROperationalMode operationMode;
     
-    UILocalNotification *localNotification;
-    
     // configurable options
     MAURConfig *_config;
     
@@ -89,9 +88,6 @@ FMDBLogger *sqliteLogger;
     postLocationTask = [[MAURPostLocationTask alloc] init];
     postLocationTask.delegate = self;
     
-    localNotification = [[UILocalNotification alloc] init];
-    localNotification.timeZone = [NSTimeZone defaultTimeZone];
-    
     isStarted = NO;
     
     return self;
@@ -119,16 +115,13 @@ FMDBLogger *sqliteLogger;
     // ios 8 requires permissions to send local-notifications
     if ([_config isDebugging]) {
         [self runOnMainThread:^{
-            UIApplication *app = [UIApplication sharedApplication];
-            if ([[UIApplication sharedApplication]respondsToSelector:@selector(currentUserNotificationSettings)]) {
-                UIUserNotificationType wantedTypes = UIUserNotificationTypeBadge|UIUserNotificationTypeSound|UIUserNotificationTypeAlert;
-                UIUserNotificationSettings *currentSettings = [app currentUserNotificationSettings];
-                if (!currentSettings || (currentSettings.types != wantedTypes)) {
-                    if ([app respondsToSelector:@selector(registerUserNotificationSettings:)]) {
-                        [app registerUserNotificationSettings:[UIUserNotificationSettings settingsForTypes:wantedTypes categories:nil]];
-                    }
+            UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
+            [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
+                                  completionHandler:^(BOOL granted, NSError * _Nullable error) {
+                if (error != nil) {
+                    DDLogError(@"Notification authorization failed: %@", error.localizedDescription);
                 }
-            }
+            }];
         }];
     }
     
@@ -270,7 +263,16 @@ FMDBLogger *sqliteLogger;
 
 - (MAURLocationAuthorizationStatus) authorizationStatus
 {
-    CLAuthorizationStatus authStatus = [CLLocationManager authorizationStatus];
+    __block CLAuthorizationStatus authStatus = kCLAuthorizationStatusNotDetermined;
+
+    [self runOnMainThread:^{
+        if (@available(iOS 14.0, *)) {
+            authStatus = [MAURLocationManager sharedInstance].locationManager.authorizationStatus;
+        } else {
+            authStatus = [CLLocationManager authorizationStatus];
+        }
+    }];
+
     switch (authStatus) {
         case kCLAuthorizationStatusNotDetermined:
             return MAURLocationAuthorizationNotDetermined;
@@ -319,9 +321,9 @@ FMDBLogger *sqliteLogger;
 - (void) showAppSettings
 {
     [self runOnMainThread:^{
-        BOOL canGoToSettings = (UIApplicationOpenSettingsURLString != NULL);
-        if (canGoToSettings) {
-            [[UIApplication sharedApplication] openURL:[NSURL URLWithString:UIApplicationOpenSettingsURLString]];
+        NSURL *settingsURL = [NSURL URLWithString:UIApplicationOpenSettingsURLString];
+        if (settingsURL != nil) {
+            [[UIApplication sharedApplication] openURL:settingsURL options:@{} completionHandler:nil];
         }
     }];
 }
@@ -456,9 +458,17 @@ FMDBLogger *sqliteLogger;
 
 - (void) notify:(NSString*)message
 {
-    localNotification.fireDate = [NSDate date];
-    localNotification.alertBody = message;
-    [[UIApplication sharedApplication] scheduleLocalNotification:localNotification];
+    if (@available(iOS 10.0, *)) {
+        UNMutableNotificationContent *content = [[UNMutableNotificationContent alloc] init];
+        content.body = message;
+        content.sound = nil;
+
+        UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:[[NSUUID UUID] UUIDString]
+                                                                              content:content
+                                                                              trigger:nil];
+        [[UNUserNotificationCenter currentNotificationCenter] addNotificationRequest:request
+                                                               withCompletionHandler:nil];
+    }
 }
 
 -(void) runOnMainThread:(dispatch_block_t)completionHandle {

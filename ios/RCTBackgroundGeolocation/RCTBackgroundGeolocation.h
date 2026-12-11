@@ -7,13 +7,9 @@
 //
 
 #import <UserNotifications/UserNotifications.h>
-#if __has_include(<React/RCTBridgeModule.h>)
-#import <React/RCTBridgeModule.h>
-#else
-#import "RCTBridgeModule.h"
-#endif
+#import <React/RCTEventEmitter.h>
 #import "MAURProviderDelegate.h"
 
-@interface RCTBackgroundGeolocation : NSObject <RCTBridgeModule, MAURProviderDelegate, UNUserNotificationCenterDelegate>
+@interface RCTBackgroundGeolocation : RCTEventEmitter <MAURProviderDelegate, UNUserNotificationCenterDelegate>
 
 @end
