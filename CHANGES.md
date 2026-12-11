@@ -1,5 +1,37 @@
 ## Changelog
 
+### [0.7.0] - 2026-12-07
+
+### Added
+- JavaScript promise API (`configureAsync`, `startAsync`, `stopAsync`,
+  `checkStatusAsync`, `getCurrentLocationAsync`, and the rest of the request
+  methods), `on()` subscriptions, `once()` and `off()`.
+- Android 14+ foreground-service type/permissions, notification stop action and
+  notification-permission handling.
+- Activity recognition permission method for Android 10+.
+- Apple privacy manifest (`PrivacyInfo.xcprivacy`).
+- `elapsedRealtimeNanos` in location objects.
+
+### Changed
+- iOS module migrated from the removed `RCTEventDispatcher` path to
+  `RCTEventEmitter`; iOS minimum is 15.1; podspec uses `React-Core`.
+- Android `ACTIVITY_PROVIDER` migrated to `FusedLocationProviderClient` and
+  `ActivityRecognitionClient` (Play Services 21.3.0).
+- Android WorkManager 2.10.5, AndroidX core 1.16.0, Java 17.
+- `LocationManager` uses `LocationManagerCompat.getCurrentLocation`.
+- Obsolete postlink/unlink scripts and CLI-internal patches removed.
+- Default JS error handler logs instead of throwing.
+- TypeScript definitions now describe the actual runtime API.
+
+### Fixed
+- iOS 14+ authorization updates (`locationManagerDidChangeAuthorization:`).
+- Duplicate foreground-service type in the merged manifest.
+- Exported `LocationServiceImpl` in the standalone library manifest.
+- Deprecated `NetworkInfo`, `requestSingleUpdate`, copied Chromium
+  `ThreadUtils`, mutable alarm PendingIntents.
+- Activity selection filter and reversed `DetectedActivity` constructor args.
+- Native listener leaks in the consumer app on `init()` / `close()`.
+
 ### [0.6.3] - 2019-09-16
 ### Fixed
 - Android fix RejectedExecutionException (fixes #319 #259 #243 #149 #68)

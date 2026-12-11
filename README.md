@@ -4,84 +4,131 @@
 
 > Forked from [@darron1217/react-native-background-geolocation](https://github.com/darron1217/react-native-background-geolocation) due to inactivity.
 
+## Requirements
+
+| Platform | Minimum |
+| --- | --- |
+| React Native | 0.72 |
+| Android | API 24, `compileSdk 35+`, `targetSdk 34+` recommended |
+| iOS | 15.1 |
+| Node | 18 |
+
+Modern background geolocation for React Native: promise based API, typed
+events, Android 14/15/16 foreground-service rules, New Architecture interop,
+and a maintained iOS module.
+
 ## Installation
 
-```
+```sh
 yarn add @thekingzoom/react-native-background-geolocation
+cd ios && pod install
 ```
 
-### Automatic setup
+### Android setup
 
-Since version 0.60 React Native does linking of modules [automatically](https://github.com/react-native-community/cli/blob/master/docs/autolinking.md). However it does it only for single module.
-As plugin depends on additional 'common' module, it is required to link it with:
-
-```
-node ./node_modules/@thekingzoom/react-native-background-geolocation/scripts/postlink.js
-```
-
-### Manual setup
-
-#### Android setup
-
-In `android/settings.gradle`
+Autolinking includes the React Native module. The native implementation lives
+in a second Gradle module (`common`), so add it to `android/settings.gradle`
+once:
 
 ```gradle
-...
 include ':@thekingzoom_react-native-background-geolocation-common'
-project(':@thekingzoom_react-native-background-geolocation-common').projectDir = new File(rootProject.projectDir, '../node_modules/@thekingzoom/react-native-background-geolocation/android/common')
-include ':@thekingzoom_react-native-background-geolocation'
-project(':@thekingzoom_react-native-background-geolocation').projectDir = new File(rootProject.projectDir, '../node_modules/@thekingzoom/react-native-background-geolocation/android/lib')
-...
+project(':@thekingzoom_react-native-background-geolocation-common').projectDir =
+    new File(rootProject.projectDir, '../node_modules/@thekingzoom/react-native-background-geolocation/android/common')
 ```
 
-In `android/app/build.gradle`
+The library manifest declares the foreground-service type and the permissions
+needed by the default configuration. Make sure your app also requests:
 
-```gradle
-dependencies {
-    ...
-    compile project(':@thekingzoom_react-native-background-geolocation')
-    ...
+```xml
+<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+<uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+```
+
+`ACCESS_BACKGROUND_LOCATION` must be requested by the app after the user has
+granted foreground location. It is intentionally not forced by the library.
+
+### iOS setup
+
+Add the background mode and usage descriptions to `Info.plist`:
+
+```xml
+<key>UIBackgroundModes</key>
+<array>
+  <string>location</string>
+</array>
+<key>NSLocationWhenInUseUsageDescription</key>
+<string>Your message</string>
+<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+<string>Your message</string>
+<key>NSMotionUsageDescription</key>
+<string>Your message</string>
+```
+
+The SDK ships an Apple privacy manifest (`PrivacyInfo.xcprivacy`) with precise
+location and file-timestamp declarations.
+
+## Promise API
+
+```js
+import BackgroundGeolocation from '@thekingzoom/react-native-background-geolocation';
+
+await BackgroundGeolocation.configureAsync({
+  locationProvider: BackgroundGeolocation.DISTANCE_FILTER_PROVIDER,
+  desiredAccuracy: BackgroundGeolocation.HIGH_ACCURACY,
+  distanceFilter: 20,
+  interval: 10000,
+  fastestInterval: 5000,
+  startForeground: true,
+  notificationTitle: 'Location tracking',
+  notificationText: 'Tracking is active',
+});
+
+const subscription = BackgroundGeolocation.on('location', location => {
+  console.log(location.latitude, location.longitude);
+});
+
+const status = await BackgroundGeolocation.checkStatusAsync();
+if (!status.isRunning) {
+  await BackgroundGeolocation.startAsync(); // resolves after the native start event
 }
+
+const location = await BackgroundGeolocation.getCurrentLocationAsync({
+  timeout: 15000,
+  maximumAge: 0,
+  enableHighAccuracy: true,
+});
+
+// later
+subscription.remove();
+await BackgroundGeolocation.stopAsync();
 ```
 
-Register the module (in `MainApplication.java`)
+All legacy callback methods are preserved. When a callback is omitted, most
+request/response methods now return a promise:
 
-```java
-import com.marianhello.bgloc.react.BackgroundGeolocationPackage;  // <--- Import Package
-
-public class MainApplication extends Application implements ReactApplication {
-  ...
-  /**
-   * A list of packages used by the app. If the app uses additional views
-   * or modules besides the default ones, add more packages here.
-   */
-  @Override
-  protected List<ReactPackage> getPackages() {
-      return Arrays.<ReactPackage>asList(
-          new MainReactPackage(),
-          new BackgroundGeolocationPackage() // <---- Add the Package
-      );
-  }
-  ...
-}
+```js
+const locations = await BackgroundGeolocation.getLocations();
+const entries = await BackgroundGeolocation.getLogEntries(50);
+await BackgroundGeolocation.deleteAllLocations();
 ```
 
-#### iOS setup
+`start()` and `stop()` remain fire-and-forget for backwards compatibility; use
+`startAsync()` / `stopAsync()` when you need to wait for the service event.
 
-1. In XCode, in the project navigator, right click `Libraries` ➜ `Add Files to [your project's name]`
-2. Add `./node_modules/@thekingzoom/react-native-background-geolocation/ios/RCTBackgroundGeolocation.xcodeproj`
-3. In the XCode project navigator, select your project, select the `Build Phases` tab and in the `Link Binary With Libraries` section add **libRCTBackgroundGeolocation.a**
-4. Add `UIBackgroundModes` **location** to `Info.plist`
-5. Add `NSMotionUsageDescription` **App requires motion tracking** to `Info.plist` (required by ACTIVITY_PROVIDER)
+### Android activity recognition
 
-For iOS before version 11:
+The `ACTIVITY_PROVIDER` uses the current Play Services location and activity
+clients. On Android 10+ request the optional permission before starting:
 
-6. Add `NSLocationAlwaysUsageDescription` **App requires background tracking** to `Info.plist`
+```js
+await BackgroundGeolocation.requestActivityRecognitionPermissionAsync();
+```
 
-For iOS 11:
-
-6. Add `NSLocationWhenInUseUsageDescription` **App requires background tracking** to `Info.plist`
-7. Add `NSLocationAlwaysAndWhenInUseUsageDescription` **App requires background tracking** to `Info.plist`
+If it is denied, activity updates are disabled but location tracking continues.
 
 ## Submitting issues
 
@@ -133,17 +180,19 @@ ext {
   targetSdkVersion = 36
   minSdkVersion = 24
   reactNativeLibVersion = "0.87.1"
-  googlePlayServicesVersion = "17.0.0"
+  googlePlayServicesVersion = "21.3.0"
 }
 ```
 
 The Android implementation uses AndroidX directly and does not require Jetifier.
-The common module declares its own core, appcompat and localbroadcastmanager
-dependencies. See [AndroidX migration and verification](android/ANDROIDX.md).
+The common module declares its own core 1.16.0, appcompat 1.7.1,
+localbroadcastmanager 1.1.0, WorkManager 2.10.5 and Play Services Location
+21.3.0 dependencies. See [AndroidX migration and verification](android/ANDROIDX.md).
 
 The standalone build uses JDK 17, Gradle 8.13 and AGP 8.13.2; AGP selects Build
 Tools automatically. The default minimum Android version is now API 24.
-See [Android reliability changes and verification scope](android/MODERNIZATION.md).
+See [Android reliability changes and verification scope](android/MODERNIZATION.md)
+and the [December 2026 modernization report](MODERNIZATION_2026-12.md).
 
 ## Compatibility
 
@@ -156,16 +205,17 @@ compatible with this module.
 | 0.1.0 - 0.2.0    | 0.33              |
 | >=0.3.0          | >=0.47            |
 | >=0.6.0          | >=0.60            |
+| >=0.7.0          | >=0.72            |
 
 This table describes historical upstream releases. The current fork is build-tested
-against React Android 0.87.1; this does not establish runtime compatibility with
-every intervening RN release or verify New Architecture behavior.
-
-If you are using an older version of React Native with this module some features may be buggy.
+against React Android 0.87.1 and is used by a React Native 0.87 consumer. The
+legacy native module works through the New Architecture interop layer; a
+TurboModule/codegen spec is a planned follow-up.
 
 If another library requires a different Google Play Services Location version,
-use a concrete AndroidX-compatible version that retains the legacy GoogleApiClient
-location APIs used by this module. Do not downgrade to pre-AndroidX releases.
+keep it on an AndroidX-compatible 21.x release. The activity provider uses
+`FusedLocationProviderClient` and `ActivityRecognitionClient`, not the removed
+`GoogleApiClient` APIs.
 
 Add following to `android/build.gradle`
 ```
