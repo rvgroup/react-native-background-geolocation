@@ -1,23 +1,41 @@
-// Type definitions for react-native-mauron85-background-geolocation
-// Project: https://github.com/mauron85/react-native-background-geolocation
-// Definitions by: Mauron85 (@mauron85), Norbert Györög (@djereg)
-// Definitions: https://github.com/mauron85/react-native-background-geolocation/blob/master/index.d.ts
+// Type definitions for @thekingzoom/react-native-background-geolocation
+// Project: https://github.com/rvgroup/react-native-background-geolocation
 
-type Event = 'location' | 'stationary' | 'activity' | 'start' | 'stop' | 'error' | 'authorization' | 'foreground' | 'background' | 'abort_requested' | 'http_authorization';
-type HeadlessTaskEventName = 'location' | 'stationary' | 'activity';
-type iOSActivityType = 'AutomotiveNavigation' | 'OtherNavigation' | 'Fitness' | 'Other';
-type NativeProvider = 'gps' | 'network' | 'passive' | 'fused';
-type ActivityType = 'IN_VEHICLE' | 'ON_BICYCLE' | 'ON_FOOT' | 'RUNNING' | 'STILL' | 'TILTING' | 'UNKNOWN' | 'WALKING';
-type LogLevel = 'TRACE' | 'DEBUG' | 'INFO' | 'WARN' | 'ERROR';
-type LocationProvider = 0 | 1 | 2;
-type AuthorizationStatus = 0 | 1 | 2;
-type AccuracyLevel = 0 | 100 | 1000 | 10000 | number;
-type LocationErrorCode = 1 | 2 | 3;
-type ServiceMode = 0 | 1;
+export type Event =
+  | 'location'
+  | 'stationary'
+  | 'activity'
+  | 'start'
+  | 'stop'
+  | 'error'
+  | 'authorization'
+  | 'foreground'
+  | 'background'
+  | 'abort_requested'
+  | 'http_authorization';
+
+export type HeadlessTaskEventName = 'location' | 'stationary' | 'activity';
+export type iOSActivityType = 'AutomotiveNavigation' | 'OtherNavigation' | 'Fitness' | 'Other';
+export type NativeProvider = 'gps' | 'network' | 'passive' | 'fused';
+export type ActivityType =
+  | 'IN_VEHICLE'
+  | 'ON_BICYCLE'
+  | 'ON_FOOT'
+  | 'RUNNING'
+  | 'STILL'
+  | 'TILTING'
+  | 'UNKNOWN'
+  | 'WALKING';
+export type LogLevel = 'TRACE' | 'DEBUG' | 'INFO' | 'WARN' | 'ERROR';
+export type LocationProvider = 0 | 1 | 2;
+export type AuthorizationStatus = 0 | 1 | 2;
+export type AccuracyLevel = 0 | 100 | 1000 | 10000 | number;
+export type LocationErrorCode = 1 | 2 | 3;
+export type ServiceMode = 0 | 1;
 
 export interface ConfigureOptions {
   /**
-   * Set location provider
+   * Set location provider.
    *
    * Platform: all
    * Available providers:
@@ -26,33 +44,25 @@ export interface ConfigureOptions {
    *  RAW_PROVIDER
    *
    * @default DISTANCE_FILTER_PROVIDER
-   * @example
-   * { locationProvider: BackgroundGeolocation.RAW_PROVIDER }
    */
   locationProvider?: LocationProvider;
 
   /**
    * Desired accuracy in meters.
    *
-   * Platform: all
-   * Provider: all
-   * Possible values:
-   *  HIGH_ACCURACY,
-   *  MEDIUM_ACCURACY,
-   *  LOW_ACCURACY,
-   *  PASSIVE_ACCURACY
-   * Note: Accuracy has direct effect on power drain. Lower accuracy = lower power drain.
+   * Note: Accuracy has a direct effect on power drain. Lower accuracy means a
+   * lower power drain.
    *
    * @default MEDIUM_ACCURACY
-   * @example
-   * { desiredAccuracy: BackgroundGeolocation.LOW_ACCURACY }
    */
   desiredAccuracy?: AccuracyLevel;
 
   /**
    * Stationary radius in meters.
    *
-   * When stopped, the minimum distance the device must move beyond the stationary location for aggressive background-tracking to engage.
+   * When stopped, the minimum distance the device must move beyond the
+   * stationary location for aggressive background tracking to engage.
+   *
    * Platform: all
    * Provider: DISTANCE_FILTER
    *
@@ -61,42 +71,34 @@ export interface ConfigureOptions {
   stationaryRadius?: number;
 
   /**
-   * When enabled, the plugin will emit sounds for life-cycle events of background-geolocation! See debugging sounds table.
-   *
-   * Platform: all
-   * Provider: all
+   * Emit sounds for the plugin life-cycle events (debugging).
    *
    * @default false
    */
   debug?: boolean;
 
   /**
-   * The minimum distance (measured in meters) a device must move horizontally before an update event is generated.
+   * The minimum distance (in meters) a device must move horizontally before
+   * an update event is generated.
    *
    * Platform: all
    * Provider: DISTANCE_FILTER, RAW
    *
    * @default 500
-   * @see {@link https://apple.co/2oHo2CV|Apple docs}
    */
   distanceFilter?: number;
 
   /**
-   * Enable this in order to force a stop() when the application terminated.
-   * E.g. on iOS, double-tap home button, swipe away the app.
-   *
-   * Platform: all
-   * Provider: all
+   * Force a stop when the application is terminated.
    *
    * @default true
    */
   stopOnTerminate?: boolean;
 
   /**
-   * Start background service on device boot.
+   * Start the background service on device boot.
    *
    * Platform: Android
-   * Provider: all
    *
    * @default false
    */
@@ -106,27 +108,23 @@ export interface ConfigureOptions {
    * The minimum time interval between location updates in milliseconds.
    *
    * Platform: Android
-   * Provider: all
    *
    * @default 60000
-   * @see {@link https://bit.ly/1x00RUu|Android docs}
    */
   interval?: number;
 
   /**
-   * Fastest rate in milliseconds at which your app can handle location updates.
+   * Fastest rate in milliseconds at which the app can handle location updates.
    *
    * Platform: Android
    * Provider: ACTIVITY
    *
    * @default 120000
-   * @see {@link https://bit.ly/1x00RUu|Android docs}
    */
   fastestInterval?: number;
 
   /**
    * Rate in milliseconds at which activity recognition occurs.
-   * Larger values will result in fewer activity detections while improving battery life.
    *
    * Platform: Android
    * Provider: ACTIVITY
@@ -136,192 +134,151 @@ export interface ConfigureOptions {
   activitiesInterval?: number;
 
   /**
-   * @deprecated Stop location updates, when the STILL activity is detected.
+   * @deprecated Stop location updates when the STILL activity is detected.
    */
   stopOnStillActivity?: boolean;
 
   /**
-   * Enable/disable local notifications when tracking and syncing locations.
+   * Enable local notifications when tracking and syncing locations.
    *
    * Platform: Android
-   * Provider: all
    *
    * @default true
    */
   notificationsEnabled?: boolean;
 
   /**
-   * Allow location sync service to run in foreground state.
-   * Foreground state also requires a notification to be presented to the user.
+   * Allow the location service to run in the foreground.
+   * A foreground service requires a visible notification.
    *
    * Platform: Android
-   * Provider: all
    *
    * @default false
    */
   startForeground?: boolean;
 
   /**
-   * Custom notification title in the drawer.
+   * Custom notification title.
    *
    * Platform: Android
-   * Provider: all
-
+   *
    * @default "Background tracking"
    */
   notificationTitle?: string;
 
   /**
-   * Custom notification text in the drawer.
+   * Custom notification text.
    *
    * Platform: Android
-   * Provider: all
    *
    * @default "ENABLED"
    */
   notificationText?: string;
 
   /**
-   * The accent color (hex triplet) to use for notification.
-   * Eg. <code>#4CAF50</code>.
+   * The accent color (hex triplet) to use for the notification, e.g. #4CAF50.
    *
    * Platform: Android
-   * Provider: all
    */
   notificationIconColor?: string;
 
   /**
-   * The filename of a custom notification icon.
+   * The filename of a custom large notification icon.
    *
    * Platform: Android
-   * Provider: all
    */
   notificationIconLarge?: string;
 
   /**
-   * The filename of a custom notification icon.
+   * The filename of a custom small notification icon.
    *
    * Platform: Android
-   * Provider: all
    */
   notificationIconSmall?: string;
 
   /**
-   * Activity type.
-   * Presumably, this affects iOS GPS algorithm.
-   *
-   * Possible values:
-   * "AutomotiveNavigation", "OtherNavigation", "Fitness", "Other"
+   * Activity type. Affects the iOS GPS algorithm.
    *
    * Platform: iOS
-   * Provider: all
    *
    * @default "OtherNavigation"
-   * @see {@link https://apple.co/2oHofpH|Apple docs}
    */
   activityType?: iOSActivityType;
 
   /**
-   * Pauses location updates when app is paused.
+   * Pause location updates when the app is paused.
    *
    * Platform: iOS
-   * Provider: all
    *
    * @default false
-   * @see {@link https://apple.co/2CbjEW2|Apple docs}
    */
   pauseLocationUpdates?: boolean;
 
   /**
-   * Switch to less accurate significant changes and region monitory when in background.
+   * Switch to less accurate significant changes and region monitoring when in
+   * the background.
    *
    * Platform: iOS
-   * Provider: all
    *
    * @default false
    */
   saveBatteryOnBackground?: boolean;
 
   /**
-   * Server url where to send HTTP POST with recorded locations
+   * Server URL where recorded locations are posted.
    *
    * Platform: all
-   * Provider: all
    */
   url?: string;
 
   /**
-   * Server url where to send fail to post locations
+   * Server URL where failed locations are synced.
    *
    * Platform: all
-   * Provider: all
    */
   syncUrl?: string;
 
   /**
-   * Specifies how many previously failed locations will be sent to server at once.
-   *
-   * Platform: all
-   * Provider: all
+   * How many previously failed locations are sent to the server at once.
    *
    * @default 100
    */
-  syncThreshold?: string;
+  syncThreshold?: number;
 
   /**
-   * Optional HTTP headers sent along in HTTP request.
-   *
-   * Platform: all
-   * Provider: all
+   * Optional HTTP headers sent with every request.
    */
-  httpHeaders?: any;
+  httpHeaders?: Record<string, string>;
 
   /**
-   * Limit maximum number of locations stored into db.
-   *
-   * Platform: all
-   * Provider: all
+   * Limit the maximum number of locations stored in the database.
    *
    * @default 10000
    */
   maxLocations?: number;
 
   /**
-   * Customization post template.
-   *
-   * Platform: all
-   * Provider: all
+   * Custom HTTP post template.
    */
-  postTemplate?: any;
+  postTemplate?: Record<string, unknown> | unknown[];
 }
 
 export interface LocationOptions {
-  /**
-   * Maximum time in milliseconds device will wait for location.
-   */
+  /** Maximum time in milliseconds the device will wait for a location. */
   timeout?: number;
 
-  /**
-   * Maximum age in milliseconds of a possible cached location that is acceptable to return.
-   */
+  /** Maximum age in milliseconds of a cached location that is acceptable. */
   maximumAge?: number;
 
-  /**
-   * If true and if the device is able to provide a more accurate position, it will do so.
-   */
+  /** Request a more accurate position when the device supports it. */
   enableHighAccuracy?: boolean;
 }
 
 export interface Location {
-  /** ID of location as stored in DB (or null) */
-  id: number;
+  /** ID of the location as stored in the database, when available. */
+  id?: number;
 
-  /**
-   * Native provider reponsible for location.
-   *
-   * Possible values:
-   * "gps", "network", "passive" or "fused"
-   */
+  /** Native provider responsible for the location. */
   provider: NativeProvider;
 
   /** Configured location provider. */
@@ -339,44 +296,35 @@ export interface Location {
   /** Estimated accuracy of this location, in meters. */
   accuracy: number;
 
-  /**
-   * Speed if it is available, in meters/second over ground.
-   *
-   * Note: Not all providers are capable of providing speed.
-   * Typically network providers are not able to do so.
-   */
-  speed: number;
+  /** Speed in meters/second over ground, when available. */
+  speed?: number;
 
-  /** Altitude if available, in meters above the WGS 84 reference ellipsoid. */
-  altitude: number;
+  /** Altitude in meters above the WGS 84 reference ellipsoid, when available. */
+  altitude?: number;
 
-  /** Bearing, in degrees. */
-  bearing: number;
+  /** Bearing in degrees, when available. */
+  bearing?: number;
 
-  /**
-   * True if location was recorded by mock provider. (ANDROID ONLY)
-   *
-   * Note: this property is not enabled by default!
-   * You can enable it "postTemplate" configure option.
-   */
+  /** Stationary region radius, when reported. */
+  radius?: number;
+
+  /** Monotonic timestamp of the fix, in nanoseconds. (Android only) */
+  elapsedRealtimeNanos?: number;
+
+  /** True if the location was recorded by a mock provider. (Android only) */
   isFromMockProvider?: boolean;
 
-  /**
-   * True if device has mock locations enabled. (ANDROID ONLY)
-   *
-   * Note: this property is not enabled by default!
-   * You can enable it "postTemplate" configure option.
-   */
+  /** True if the device has mock locations enabled. (Android only) */
   mockLocationsEnabled?: boolean;
 }
 
 export interface StationaryLocation extends Location {
-  radius: number
+  radius: number;
 }
 
 export interface LocationError {
   /**
-   * Reason of an error occurring when using the geolocating device.
+   * Reason for the error.
    *
    * Possible error codes:
    *  1. PERMISSION_DENIED
@@ -385,62 +333,66 @@ export interface LocationError {
    */
   code: LocationErrorCode;
 
-  /** Message describing the details of the error */
+  /** Message describing the details of the error. */
   message: string;
 }
 
 export interface BackgroundGeolocationError {
   code: number;
   message: string;
+  cause?: {
+    message?: string;
+  };
 }
 
 export interface Activity {
-  /** Percentage indicating the likelihood user is performing this activity. */
+  /** Percentage indicating the likelihood the user is performing this activity. */
   confidence: number;
 
-  /**
-   * Type of the activity.
-   *
-   * Possible values:
-   * IN_VEHICLE, ON_BICYCLE, ON_FOOT, RUNNING, STILL, TILTING, UNKNOWN, WALKING
-   */
+  /** Type of the activity. */
   type: ActivityType;
 }
 
 export interface ServiceStatus {
-  /** TRUE if service is running. */
+  /** True if the service is running. */
   isRunning: boolean;
 
-  /** TRUE if location services are enabled */
+  /** True if location services are enabled. */
   locationServicesEnabled: boolean;
+
+  /** @deprecated Use locationServicesEnabled. */
+  hasPermissions?: boolean;
 
   /**
    * Authorization status.
    *
-   * Posible values:
+   * Possible values:
    *  NOT_AUTHORIZED, AUTHORIZED, AUTHORIZED_FOREGROUND
-   *
-   * @example
-   * if (authorization == BackgroundGeolocation.NOT_AUTHORIZED) {...}
    */
   authorization: AuthorizationStatus;
 }
 
 export interface LogEntry {
-  /** ID of log entry as stored in db. */
+  /** ID of the log entry as stored in the database. */
   id: number;
 
-  /** Timestamp in milliseconds since beginning of UNIX epoch. */
-  timestamp: number;
+  /** Timestamp in milliseconds since the beginning of the UNIX epoch. */
+  timestamp: number | string;
 
-  /** Log level */
+  /** Log level. */
   level: LogLevel;
 
-  /** Log message */
+  /** Log message. */
   message: string;
 
-  /** Recorded stacktrace. (Android only, on iOS part of message) */
-  stackTrace: string;
+  /** Recorded stack trace. (Android only, on iOS part of the message) */
+  stackTrace?: string;
+
+  /** Android log context. */
+  context?: number;
+
+  /** Logger name. */
+  logger?: string;
 }
 
 export interface EventSubscription {
@@ -448,15 +400,14 @@ export interface EventSubscription {
 }
 
 export interface HeadlessTaskEvent {
-  /** Name of the event [ "location", "stationary", "activity" ] */
+  /** Name of the event: "location", "stationary" or "activity". */
   name: HeadlessTaskEventName;
 
   /** Event parameters. */
-  params: any;
+  params: Location | StationaryLocation | Activity;
 }
 
 export interface BackgroundGeolocationPlugin {
-
   DISTANCE_FILTER_PROVIDER: LocationProvider;
   ACTIVITY_PROVIDER: LocationProvider;
   RAW_PROVIDER: LocationProvider;
@@ -483,409 +434,210 @@ export interface BackgroundGeolocationPlugin {
   LOCATION_UNAVAILABLE: LocationErrorCode;
   TIMEOUT: LocationErrorCode;
 
-  events: Event[];
+  events: readonly Event[];
+
+  // ---------------------------------------------------------------------------
+  // Promise based API
+  // ---------------------------------------------------------------------------
+
+  /** Configure the plugin. */
+  configureAsync(options: ConfigureOptions): Promise<void>;
 
   /**
-   * Configure plugin.
-   * Platform: iOS, Android
-   *
-   * @param options
-   * @param success
-   * @param fail
+   * Start tracking and resolve when the native service reports that it is
+   * running. Rejects when the service cannot start (for example, when the
+   * user denies location permission).
    */
-  configure(
-    options: ConfigureOptions,
+  startAsync(options?: { timeout?: number }): Promise<ServiceStatus>;
+
+  /** Stop tracking and resolve when the native service has stopped. */
+  stopAsync(options?: { timeout?: number }): Promise<void>;
+
+  /** Read the current service status. */
+  checkStatusAsync(): Promise<ServiceStatus>;
+
+  /** Request a single location fix. */
+  getCurrentLocationAsync(options?: LocationOptions): Promise<Location>;
+
+  /** Return the current stationary location, or null when unavailable. */
+  getStationaryLocationAsync(): Promise<StationaryLocation | null>;
+
+  /** Return all stored locations. */
+  getLocationsAsync(): Promise<Location[]>;
+
+  /** Return locations which have not been posted to the server yet. */
+  getValidLocationsAsync(): Promise<Location[]>;
+
+  /** Delete a location by ID. */
+  deleteLocationAsync(locationId: number): Promise<void>;
+
+  /** Delete all stored locations. */
+  deleteAllLocationsAsync(): Promise<void>;
+
+  /** Switch the operation mode. (iOS only) */
+  switchModeAsync(modeId: ServiceMode): Promise<void>;
+
+  /** Return the stored configuration. */
+  getConfigAsync(): Promise<ConfigureOptions>;
+
+  /** Return logged events. */
+  getLogEntriesAsync(limit: number, offset?: number, minLevel?: LogLevel): Promise<LogEntry[]>;
+
+  /** Force sync of pending locations, ignoring syncThreshold. */
+  forceSyncAsync(): Promise<void>;
+
+  /**
+   * Request the Android 10+ activity recognition permission. Optional: when
+   * denied, activity updates are disabled but location tracking keeps working.
+   */
+  requestActivityRecognitionPermissionAsync(): Promise<void>;
+
+  requestActivityRecognitionPermission(
     success?: () => void,
-    fail?: () => void
+    fail?: (error: BackgroundGeolocationError) => void,
   ): void;
 
-  /**
-   * Start background geolocation.
-   * Platform: iOS, Android
-   */
+  /** Begin a background task. Resolves with -1 on Android. (iOS only) */
+  startTaskAsync(): Promise<number>;
+
+  /** End a background task. (iOS only) */
+  endTaskAsync(taskKey: number): Promise<void>;
+
+  // ---------------------------------------------------------------------------
+  // Legacy callback API
+  // ---------------------------------------------------------------------------
+
+  configure(options: ConfigureOptions): Promise<void>;
+  configure(options: ConfigureOptions, success?: () => void, fail?: (error: BackgroundGeolocationError) => void): void;
+
+  /** Start background geolocation. */
   start(): void;
 
-  /**
-   * Stop background geolocation.
-   * Platform: iOS, Android
-   */
+  /** Stop background geolocation. */
   stop(): void;
 
-  /**
-   * One time location check to get current location of the device.
-   *
-   * Platform: all
-   *
-   * @param success
-   * @param fail
-   * @param options
-   */
-  getCurrentLocation(
-    success: (location: Location) => void,
-    fail?: (error: LocationError) => void | null,
-    options?: LocationOptions
+  checkStatus(
+    success: (status: ServiceStatus) => void,
+    fail?: (error: BackgroundGeolocationError) => void,
   ): void;
 
-  /**
-   * Returns current stationaryLocation if available. Null if not
-   *
-   * Platform: all
-   *
-   * @param success
-   * @param fail
-   */
+  /** Show app settings so the user can change location permissions. */
+  showAppSettings(): void;
+
+  /** Show system location settings. (Android only) */
+  showLocationSettings(): void;
+
   getStationaryLocation(
     success: (location: StationaryLocation | null) => void,
     fail?: (error: BackgroundGeolocationError) => void,
   ): void;
 
-  /**
-   * Check status of the service
-   *
-   * @param success
-   * @param fail
-   */
-  checkStatus(
-    success: (status: ServiceStatus) => void,
-    fail?: (error: BackgroundGeolocationError) => void
+  getCurrentLocation(options?: LocationOptions): Promise<Location>;
+  getCurrentLocation(
+    success: (location: Location) => void,
+    fail?: (error: LocationError) => void,
+    options?: LocationOptions,
   ): void;
 
-  /**
-   * Show app settings to allow change of app location permissions.
-   *
-   * Platform: Android >= 6, iOS >= 8.0
-   */
-  showAppSettings(): void;
-
-  /**
-   * Show system settings to allow configuration of current location sources.
-   *
-   * Platform: Android
-   */
-  showLocationSettings(): void;
-
-  /**
-   * Return all stored locations.
-   * Useful for initial rendering of user location on a map just after application launch.
-   *
-   * Platform: iOS, Android
-   *
-   * @param success
-   * @param fail
-   * @see {@link https://github.com/mauron85/react-native-background-geolocation#getlocationssuccess-fail|Docs}
-   */
+  getLocations(): Promise<Location[]>;
   getLocations(
     success: (locations: Location[]) => void,
-    fail?: (error: BackgroundGeolocationError) => void
+    fail?: (error: BackgroundGeolocationError) => void,
   ): void;
 
-  /**
-   * Method will return locations which have not yet been posted to server.
-   * Platform: iOS, Android
-   * @param success
-   * @param fail
-   * @see {@link https://github.com/mauron85/react-native-background-geolocation#getvalidlocationssuccess-fail|Docs}
-   */
+  getValidLocations(): Promise<Location[]>;
   getValidLocations(
-    success: (location: Location[]) => void,
-    fail?: (error: BackgroundGeolocationError) => void
+    success: (locations: Location[]) => void,
+    fail?: (error: BackgroundGeolocationError) => void,
   ): void;
 
-  /**
-   * Delete location by locationId.
-   *
-   * Platform: iOS, Android
-   *
-   * @param locationId
-   * @param success
-   * @param fail
-   */
   deleteLocation(
     locationId: number,
     success?: () => void,
-    fail?: (error: BackgroundGeolocationError) => void
+    fail?: (error: BackgroundGeolocationError) => void,
   ): void;
 
-  /**
-   * Delete all stored locations.
-   *
-   * Platform: iOS, Android
-   *
-   * Note: You don't need to delete all locations.
-   * The plugin manages the number of stored locations automatically and the total count never exceeds the number as defined by <code>option.maxLocations</code>.
-   *
-   * @param success
-   * @param fail
-   */
+  deleteAllLocations(): Promise<void>;
   deleteAllLocations(
     success?: () => void,
-    fail?: (error: BackgroundGeolocationError) => void
+    fail?: (error: BackgroundGeolocationError) => void,
   ): void;
 
-  /**
-   * Switch plugin operation mode,
-   *
-   * Platform: iOS
-   *
-   * Normally the plugin will handle switching between <b>BACKGROUND</b> and <b>FOREGROUND</b> mode itself.
-   * Calling <code>switchMode</code> you can override plugin behavior and force it to switch into other mode.
-   *
-   * @example
-   * // switch to FOREGROUND mode
-   * BackgroundGeolocation.switchMode(BackgroundGeolocation.FOREGROUND_MODE);
-   *
-   * // switch to BACKGROUND mode
-   * BackgroundGeolocation.switchMode(BackgroundGeolocation.BACKGROUND_MODE);
-   */
   switchMode(
     modeId: ServiceMode,
     success?: () => void,
-    fail?: (error: BackgroundGeolocationError) => void
+    fail?: (error: BackgroundGeolocationError) => void,
   ): void;
 
-  /**
-   * Force sync of pending locations.
-   * Option <code>syncThreshold</code> will be ignored and all pending locations will be immediately posted to <code>syncUrl</code> in single batch.
-   *
-   * Platform: Android, iOS
-   *
-   * @param success
-   * @param fail
-   */
-  forceSync(
-    success?: () => void,
-    fail?: (error: BackgroundGeolocationError) => void
-  ): void;
-
-  /**
-   * Get stored configuration options.
-   *
-   * @param success
-   * @param fail
-   */
+  getConfig(): Promise<ConfigureOptions>;
   getConfig(
     success: (options: ConfigureOptions) => void,
-    fail?: (error: BackgroundGeolocationError) => void
+    fail?: (error: BackgroundGeolocationError) => void,
   ): void;
 
-  /**
-   * Return all logged events. Useful for plugin debugging.
-   *
-   * Platform: Android, iOS
-   *
-   * @param limit Limits number of returned entries.
-   * @param fromId Return entries after <code>fromId</code>. Useful if you plan to implement infinite log scrolling
-   * @param minLevel Available levels: ["TRACE", "DEBUG", "INFO", "WARN", "ERROR"]
-   * @param success
-   * @param fail
-   */
+  getLogEntries(limit: number, offset?: number, minLevel?: LogLevel): Promise<LogEntry[]>;
+  /** @deprecated Use the (limit, offset, minLevel, success, fail) signature. */
   getLogEntries(
     limit: number,
-    fromId: number,
+    success: (entries: LogEntry[]) => void,
+    fail?: (error: BackgroundGeolocationError) => void,
+  ): void;
+  getLogEntries(
+    limit: number,
+    offset: number,
     minLevel: LogLevel,
     success: (entries: LogEntry[]) => void,
-    fail?: (error: BackgroundGeolocationError) => void
+    fail?: (error: BackgroundGeolocationError) => void,
   ): void;
 
-  /**
-   * Unregister all event listeners for given event.
-   * 
-   * If parameter <code>event</code> is not provided then all event listeners will be removed.
-   *
-   * @param event
-   */
-  removeAllListeners(event?: Event): void;
+  forceSync(): Promise<void>;
+  forceSync(
+    success?: () => void,
+    fail?: (error: BackgroundGeolocationError) => void,
+  ): void;
 
-
-  /**
-   * Start background task (iOS only)
-   *
-   * To perform any long running operation on iOS
-   * you need to create background task
-   * IMPORTANT: task has to be ended by endTask
-   *
-   * @param success
-   * @param fail
-   */
   startTask(
     success: (taskKey: number) => void,
-    fail?: (error: BackgroundGeolocationError) => void
+    fail?: (error: BackgroundGeolocationError) => void,
   ): void;
 
-  /**
-   * End background task indentified by taskKey (iOS only)
-   *
-   * @param taskKey
-   * @param success
-   * @param fail
-   */
   endTask(
     taskKey: number,
     success?: () => void,
-    fail?: (error: BackgroundGeolocationError) => void
+    fail?: (error: BackgroundGeolocationError) => void,
   ): void;
 
   /**
-   * A special task that gets executed when the app is terminated, but
-   * the plugin was configured to continue running in the background
-   * (option <code>stopOnTerminate: false</code>).
-   *
-   * In this scenario the Activity was killed by the system and all registered
-   * event listeners will not be triggered until the app is relaunched.
-   *
-   * @example
-   *  BackgroundGeolocation.headlessTask(function(event) {
-   *
-   *      if (event.name === 'location' || event.name === 'stationary') {
-   *          var xhr = new XMLHttpRequest();
-   *          xhr.open('POST', 'http://192.168.81.14:3000/headless');
-   *          xhr.setRequestHeader('Content-Type', 'application/json');
-   *          xhr.send(JSON.stringify(event.params));
-   *      }
-   *
-   *      return 'Processing event: ' + event.name; // will be logged
-   *  });
+   * Register a headless task that runs when the app process has been killed
+   * but tracking continues.
    */
   headlessTask(
-    task: (event: HeadlessTaskEvent) => void
+    task: (event: HeadlessTaskEvent) => void,
+    success?: () => void,
+    fail?: (error: BackgroundGeolocationError) => void,
   ): void;
 
-  /**
-   * Register location event listener.
-   *
-   * @param eventName
-   * @param callback
-   */
-  on(
-    eventName: 'location',
-    callback: (location: Location) => void
-  ): void;
+  /** Subscribe to a geolocation event. */
+  on(eventName: 'location', callback: (location: Location) => void): EventSubscription;
+  on(eventName: 'stationary', callback: (location: StationaryLocation) => void): EventSubscription;
+  on(eventName: 'activity', callback: (activity: Activity) => void): EventSubscription;
+  on(eventName: 'start', callback: () => void): EventSubscription;
+  on(eventName: 'stop', callback: () => void): EventSubscription;
+  on(eventName: 'error', callback: (error: BackgroundGeolocationError) => void): EventSubscription;
+  on(eventName: 'authorization', callback: (status: AuthorizationStatus) => void): EventSubscription;
+  on(eventName: 'foreground', callback: () => void): EventSubscription;
+  on(eventName: 'background', callback: () => void): EventSubscription;
+  on(eventName: 'abort_requested', callback: () => void): EventSubscription;
+  on(eventName: 'http_authorization', callback: () => void): EventSubscription;
 
-  /**
-   * Register stationary location event listener.
-   *
-   * @param eventName
-   * @param callback
-   */
-  on(
-    eventName: 'stationary',
-    callback: (location: StationaryLocation) => void
-  ): void;
+  /** Subscribe to the next occurrence of an event. */
+  once(eventName: Event, callback: (...args: unknown[]) => void): EventSubscription;
 
-  /**
-   * Register activity monitoring listener.
-   *
-   * @param eventName
-   * @param callback
-   */
-  on(
-    eventName: 'activity',
-    callback: (activity: Activity) => void
-  ): void;
+  /** Remove a specific listener, or all listeners of an event. */
+  off(eventName?: Event, callback?: (...args: unknown[]) => void): void;
 
-  /**
-   * Register start event listener.
-   *
-   * Event is triggered when background service has been started succesfully.
-   *
-   * @param eventName
-   * @param callback
-   */
-  on(
-    eventName: 'start',
-    callback: () => void
-  ): void;
-
-  /**
-   * Register stop event listener.
-   *
-   * Triggered when background service has been stopped succesfully.
-   *
-   * @param eventName
-   * @param callback
-   */
-  on(
-    eventName: 'stop',
-    callback: () => void
-  ): void;
-
-  /**
-   * Register error listener.
-   *
-   * @param eventName
-   * @param callback
-   */
-  on(
-    eventName: 'error',
-    callback: (error: BackgroundGeolocationError) => void
-  ): void;
-
-  /**
-   * Register authorization listener.
-   *
-   * Triggered when user changes authorization/permissions for
-   * the app or toggles location services.
-   *
-   * @param eventName
-   * @param callback
-   */
-  on(
-    eventName: 'authorization',
-    callback: (status: AuthorizationStatus) => void
-  ): void;
-
-  /**
-   * Register foreground event listener.
-   *
-   * Triggered when app entered foreground state and (visible to the user).
-   *
-   * @param eventName
-   * @param callback
-   */
-  on(
-    eventName: 'foreground',
-    callback: () => void
-  ): void;
-
-  /**
-   * Register background event listener.
-   *
-   * Triggered when app entered background state and (not visible to the user).
-   *
-   * @param eventName
-   * @param callback
-   */
-  on(
-    eventName: 'background',
-    callback: () => void
-  ): void;
-
-  /**
-   * Register abort_requested event listener.
-   *
-   * Triggered when server responded with "<code>285 Updates Not Required</code>" to post/sync request.
-   *
-   * @param eventName
-   * @param callback
-   */
-  on(
-    eventName: 'abort_requested',
-    callback: () => void
-  ): void;
-
-  /**
-   * Register http_authorization event listener.
-   *
-   * Triggered when server responded with "<code>401 Unauthorized</code>" to post/sync request.
-   *
-   * @param eventName
-   * @param callback
-   */
-  on(
-    eventName: 'http_authorization',
-    callback: () => void
-  ): void;
-
+  /** Remove all listeners of an event (or of every event). */
+  removeAllListeners(event?: Event): void;
 }
 
 declare const BackgroundGeolocation: BackgroundGeolocationPlugin;

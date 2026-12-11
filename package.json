@@ -1,17 +1,37 @@
 {
   "name": "@thekingzoom/react-native-background-geolocation",
-  "version": "0.6.9",
-  "description": "optimized background location tracking",
+  "version": "0.7.0",
+  "description": "Optimized background location tracking for React Native",
   "main": "./index.js",
   "types": "./index.d.ts",
+  "react-native": "./index.js",
+  "files": [
+    "android/common/build.gradle",
+    "android/common/VERSIONS.gradle",
+    "android/common/consumer-rules.pro",
+    "android/common/proguard-rules.pro",
+    "android/common/src",
+    "android/common/vendor",
+    "android/lib/build.gradle",
+    "android/lib/src",
+    "ios/RCTBackgroundGeolocation",
+    "ios/common/BackgroundGeolocation",
+    "ios/PrivacyInfo.xcprivacy",
+    "index.js",
+    "index.d.ts",
+    "react-native.config.js",
+    "@thekingzoom_react-native-background-geolocation.podspec",
+    "LICENSE",
+    "README.md",
+    "CHANGES.md",
+    "MODERNIZATION_2026-12.md"
+  ],
   "scripts": {
-    "link": "@thekingzoom/react-native-background-geolocation/scripts/postlink.js",
-    "unlink": "@thekingzoom/react-native-background-geolocation/scripts/postunlink.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test test/*.test.js"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/thekingzoom/react-native-background-geolocation.git"
+    "url": "git+https://github.com/rvgroup/react-native-background-geolocation.git"
   },
   "keywords": [
     "gps",
@@ -29,13 +49,13 @@
   "author": "Marian Hello",
   "license": "Apache-2.0",
   "bugs": {
-    "url": "https://github.com/thekingzoom/react-native-background-geolocation/issues"
+    "url": "https://github.com/rvgroup/react-native-background-geolocation/issues"
   },
-  "homepage": "https://github.com/thekingzoom/react-native-background-geolocation#readme",
-  "dependencies": {
-    "plist": "^3.0.1"
+  "homepage": "https://github.com/rvgroup/react-native-background-geolocation#readme",
+  "engines": {
+    "node": ">=18"
   },
   "peerDependencies": {
-    "react-native": ">=0.60.5"
+    "react-native": ">=0.72.0"
   }
 }
