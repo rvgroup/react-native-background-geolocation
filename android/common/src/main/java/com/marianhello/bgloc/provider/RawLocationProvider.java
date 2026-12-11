@@ -46,11 +46,24 @@ public class RawLocationProvider extends AbstractLocationProvider implements Loc
         criteria.setPowerRequirement(Criteria.POWER_HIGH);
 
         try {
-            locationManager.requestLocationUpdates(locationManager.getBestProvider(criteria, true), mConfig.getInterval(), mConfig.getDistanceFilter(), this);
+            String provider = locationManager.getBestProvider(criteria, true);
+            if (provider == null && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                provider = LocationManager.GPS_PROVIDER;
+            }
+            if (provider == null && locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                provider = LocationManager.NETWORK_PROVIDER;
+            }
+            if (provider == null) {
+                logger.warn("No enabled location provider is available");
+                return;
+            }
+            locationManager.requestLocationUpdates(provider, mConfig.getInterval(), mConfig.getDistanceFilter(), this);
             isStarted = true;
         } catch (SecurityException e) {
             logger.error("Security exception: {}", e.getMessage());
             this.handleSecurityException(e);
+        } catch (IllegalArgumentException e) {
+            logger.error("Location provider is not available: {}", e.getMessage());
         }
     }
 

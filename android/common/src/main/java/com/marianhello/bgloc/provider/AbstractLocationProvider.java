@@ -55,8 +55,10 @@ public abstract class AbstractLocationProvider implements LocationProvider {
 
     @Override
     public void onDestroy() {
-        toneGenerator.release();
-        toneGenerator = null;
+        if (toneGenerator != null) {
+            toneGenerator.release();
+            toneGenerator = null;
+        }
     }
 
     @Override
@@ -79,7 +81,9 @@ public abstract class AbstractLocationProvider implements LocationProvider {
      */
     protected Intent registerReceiver (BroadcastReceiver receiver, IntentFilter filter) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            return mContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
+            // Provider broadcasts originate from the app itself (alarms and
+            // explicit PendingIntents), so they must not be exported.
+            return mContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
         } else {
             return mContext.registerReceiver(receiver, filter);
         }
@@ -154,7 +158,7 @@ public abstract class AbstractLocationProvider implements LocationProvider {
     }
 
     protected void showDebugToast (String text) {
-        if (mConfig.isDebugging()) {
+        if (mConfig != null && mConfig.isDebugging()) {
             Toast.makeText(mContext, text, Toast.LENGTH_LONG).show();
         }
     }
@@ -172,7 +176,7 @@ public abstract class AbstractLocationProvider implements LocationProvider {
      * @param name toneGenerator
      */
     protected void playDebugTone (int name) {
-        if (toneGenerator == null || !mConfig.isDebugging()) return;
+        if (toneGenerator == null || mConfig == null || !mConfig.isDebugging()) return;
 
         int duration = 1000;
         toneGenerator.startTone(name, duration);

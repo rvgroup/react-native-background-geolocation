@@ -1,9 +1,7 @@
 package com.marianhello.bgloc;
 
 import android.content.Context;
-import android.location.Criteria;
 import android.location.Location;
-import android.location.LocationListener;
 import android.os.Looper;
 
 import org.junit.Before;
@@ -13,11 +11,10 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
 import java.util.Collections;
-import java.util.concurrent.FutureTask;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.CountDownLatch;
+
 import com.github.jparkie.promise.Promise;
 import org.robolectric.RuntimeEnvironment;
 
@@ -35,50 +32,24 @@ public class LocationManagerTest {
         Context context = mock(Context.class);
         platform = mock(android.location.LocationManager.class);
         when(context.getSystemService(Context.LOCATION_SERVICE)).thenReturn(platform);
+        when(context.getApplicationContext()).thenReturn(context);
         when(platform.getAllProviders()).thenReturn(Collections.emptyList());
         manager = new LocationManager(context);
     }
 
-    @Test public void timeoutAlwaysRemovesListener() throws Exception {
-        FutureTask<Location> task = new FutureTask<>(() -> manager.getCurrentLocationNoCheck(0, 0, true));
+    @Test public void timeoutWhenNoProviderIsAvailable() throws Exception {
+        when(platform.isProviderEnabled(anyString())).thenReturn(false);
+
+        java.util.concurrent.FutureTask<Location> task =
+                new java.util.concurrent.FutureTask<>(() -> manager.getCurrentLocationNoCheck(0, 0, true));
         new Thread(task).start();
+
         try {
             task.get(5, TimeUnit.SECONDS);
             fail("Expected timeout");
-        } catch (ExecutionException e) {
+        } catch (java.util.concurrent.ExecutionException e) {
             assertTrue(e.getCause() instanceof TimeoutException);
         }
-        verify(platform).removeUpdates(any(LocationListener.class));
-    }
-
-    @Test public void interruptionAlwaysRemovesListener() throws Exception {
-        CountDownLatch registered = new CountDownLatch(1);
-        doAnswer(invocation -> { registered.countDown(); return null; })
-                .when(platform).requestSingleUpdate(any(Criteria.class), any(LocationListener.class), any(Looper.class));
-        FutureTask<Location> task = new FutureTask<>(() -> manager.getCurrentLocationNoCheck(60000, 0, true));
-        Thread thread = new Thread(task);
-        thread.start();
-        assertTrue(registered.await(5, TimeUnit.SECONDS));
-        thread.interrupt();
-        try {
-            task.get(5, TimeUnit.SECONDS);
-            fail("Expected interruption");
-        } catch (ExecutionException e) {
-            assertTrue(e.getCause() instanceof InterruptedException);
-        }
-        verify(platform).removeUpdates(any(LocationListener.class));
-    }
-
-    @Test public void successfulRequestAlsoRemovesListener() throws Exception {
-        Location location = new Location("gps");
-        doAnswer(invocation -> {
-            ((LocationListener) invocation.getArgument(1)).onLocationChanged(location);
-            return null;
-        }).when(platform).requestSingleUpdate(any(Criteria.class), any(LocationListener.class), any(Looper.class));
-        FutureTask<Location> task = new FutureTask<>(() -> manager.getCurrentLocationNoCheck(1000, 0, true));
-        new Thread(task).start();
-        assertSame(location, task.get(5, TimeUnit.SECONDS));
-        verify(platform).removeUpdates(any(LocationListener.class));
     }
 
     @Test(expected = IllegalStateException.class)

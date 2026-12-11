@@ -29,7 +29,7 @@ public class LocationServiceProxy implements LocationService, LocationServiceInf
         Intent intent = mIntentBuilder
                 .setCommand(CommandId.CONFIGURE, config)
                 .build();
-        executeIntentCommand(intent);
+        executeIntentCommand(intent, false);
     }
 
     @Override
@@ -37,7 +37,7 @@ public class LocationServiceProxy implements LocationService, LocationServiceInf
         Intent intent = mIntentBuilder
                 .setCommand(CommandId.REGISTER_HEADLESS_TASK, taskRunnerClass)
                 .build();
-        executeIntentCommand(intent);
+        executeIntentCommand(intent, false);
     }
 
     @Override
@@ -47,7 +47,7 @@ public class LocationServiceProxy implements LocationService, LocationServiceInf
         Intent intent = mIntentBuilder
                 .setCommand(CommandId.START_HEADLESS_TASK)
                 .build();
-        executeIntentCommand(intent);
+        executeIntentCommand(intent, false);
     }
 
     @Override
@@ -57,7 +57,7 @@ public class LocationServiceProxy implements LocationService, LocationServiceInf
         Intent intent = mIntentBuilder
                 .setCommand(CommandId.STOP_HEADLESS_TASK)
                 .build();
-        executeIntentCommand(intent);
+        executeIntentCommand(intent, false);
     }
 
     @Override
@@ -70,16 +70,20 @@ public class LocationServiceProxy implements LocationService, LocationServiceInf
         Intent intent = mIntentBuilder.setCommand(CommandId.START).build();
 //        intent.addFlags(Intent.FLAG_FROM_BACKGROUND);
         // start service to keep service running even if no clients are bound to it
-        executeIntentCommand(intent);
+        executeIntentCommand(intent, true);
     }
 
     @Override
     public void startForegroundService() {
         Intent intent = mIntentBuilder.setCommand(CommandId.START_FOREGROUND_SERVICE).build();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            mContext.startForegroundService(intent);
-        } else {
-            mContext.startService(intent);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                mContext.startForegroundService(intent);
+            } else {
+                mContext.startService(intent);
+            }
+        } catch (Exception ex) {
+            handleStartFailure(ex, true);
         }
     }
 
@@ -88,7 +92,7 @@ public class LocationServiceProxy implements LocationService, LocationServiceInf
         if (!isStarted()) { return; }
 
         Intent intent = mIntentBuilder.setCommand(CommandId.STOP).build();
-        executeIntentCommand(intent);
+        executeIntentCommand(intent, false);
     }
 
     @Override
@@ -96,7 +100,7 @@ public class LocationServiceProxy implements LocationService, LocationServiceInf
         if (!isStarted()) { return; }
 
         Intent intent = mIntentBuilder.setCommand(CommandId.STOP_FOREGROUND).build();
-        executeIntentCommand(intent);
+        executeIntentCommand(intent, false);
     }
 
     @Override
@@ -104,7 +108,7 @@ public class LocationServiceProxy implements LocationService, LocationServiceInf
         if (!isStarted()) { return; }
 
         Intent intent = mIntentBuilder.setCommand(CommandId.START_FOREGROUND).build();
-        executeIntentCommand(intent);
+        executeIntentCommand(intent, false);
     }
 
     @Override
@@ -126,20 +130,28 @@ public class LocationServiceProxy implements LocationService, LocationServiceInf
         return serviceInfo.isBound();
     }
 
-    private void executeIntentCommand(Intent intent) {
+    private void executeIntentCommand(Intent intent, boolean allowWorkerFallback) {
         try {
             mContext.startService(intent);
         } catch (Exception ex) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (ex instanceof BackgroundServiceStartNotAllowedException) {
-                    if (BackgroundGeolocationFacade.isStarted()) {
-                        LocationWorkerManager.startWorker(mContext);
-                    }
-                    return;
-                }
-            }
-
-            ex.printStackTrace();
+            handleStartFailure(ex, allowWorkerFallback);
         }
+    }
+
+    private void handleStartFailure(Exception ex, boolean allowWorkerFallback) {
+        boolean backgroundStartBlocked =
+                ex instanceof IllegalStateException
+                || ex instanceof SecurityException
+                || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    && ex instanceof BackgroundServiceStartNotAllowedException);
+
+        if (allowWorkerFallback && backgroundStartBlocked && BackgroundGeolocationFacade.isStarted()) {
+            // Service start is restricted while the app is in the background.
+            // The WorkManager fallback keeps tracking alive.
+            LocationWorkerManager.startWorker(mContext);
+            return;
+        }
+
+        android.util.Log.e("LocationServiceProxy", "Unable to start location service", ex);
     }
 }

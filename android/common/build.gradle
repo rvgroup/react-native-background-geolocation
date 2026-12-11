@@ -10,6 +10,8 @@ def projDependencies = [
     [configuration: "implementation", dependency: androidLibs.core],
     [configuration: "implementation", dependency: androidLibs.appcompat],
     [configuration: "implementation", dependency: androidLibs.localBroadcastManager],
+    [configuration: "implementation", dependency: androidLibs.work],
+    [configuration: "implementation", dependency: androidLibs.concurrentFutures],
 
     [configuration: "implementation", dependency: libs.logback],
     [configuration: "implementation", dependency: libs.slf4j],
@@ -57,7 +59,12 @@ android {
         }
     }
 
-    lintOptions {
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
         abortOnError false
     }
     testOptions {
@@ -76,10 +83,7 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.mockito:mockito-core:4.11.0'
     testImplementation 'org.robolectric:robolectric:4.14.1'
-    testImplementation 'androidx.work:work-testing:2.8.0'
-
-    implementation 'androidx.work:work-runtime:2.8.0'
-    implementation 'androidx.concurrent:concurrent-futures:1.1.0'
+    testImplementation "androidx.work:work-testing:${androidLibs.work.version}"
 
     implementation fileTree(include: ['*.jar'], dir: 'libs')
 }

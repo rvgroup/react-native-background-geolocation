@@ -144,6 +144,14 @@ public class LocationServiceIntentBuilder {
         return new LocationServiceIntentBuilder(context);
     }
 
+    /**
+     * Build an intent that stops the tracking service. Used by the foreground
+     * service notification action.
+     */
+    public static Intent createStopIntent(Context context) {
+        return getInstance(context).setCommand(CommandId.STOP).build();
+    }
+
     public LocationServiceIntentBuilder(Context context) {
         mContext = context;
     }

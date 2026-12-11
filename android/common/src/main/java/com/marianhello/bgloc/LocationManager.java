@@ -3,11 +3,12 @@ package com.marianhello.bgloc;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Context;
-import android.location.Criteria;
 import android.location.Location;
-import android.location.LocationListener;
-import android.os.Bundle;
 import android.os.Looper;
+
+import androidx.core.content.ContextCompat;
+import androidx.core.location.LocationManagerCompat;
+import androidx.core.os.CancellationSignal;
 
 import com.github.jparkie.promise.Promise;
 import com.github.jparkie.promise.Promises;
@@ -22,6 +23,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class LocationManager {
     private Context mContext;
@@ -132,7 +134,8 @@ public class LocationManager {
             throw new IllegalArgumentException("timeout and maximumAge must be non-negative");
         }
         final long minLocationTime = System.currentTimeMillis() - maximumAge;
-        final android.location.LocationManager locationManager = (android.location.LocationManager) mContext.getSystemService(Context.LOCATION_SERVICE);
+        final android.location.LocationManager locationManager =
+                (android.location.LocationManager) mContext.getSystemService(Context.LOCATION_SERVICE);
 
         Location lastKnownGPSLocation = locationManager.getAllProviders().contains(android.location.LocationManager.GPS_PROVIDER)
                 ? locationManager.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER) : null;
@@ -146,44 +149,54 @@ public class LocationManager {
             return lastKnownNetworkLocation;
         }
 
-        Criteria criteria = new Criteria();
-        criteria.setAccuracy(enableHighAccuracy ? Criteria.ACCURACY_FINE : Criteria.ACCURACY_COARSE);
+        String provider = findProvider(locationManager, enableHighAccuracy);
+        if (provider == null) {
+            throw new TimeoutException("No enabled location provider is available");
+        }
 
-        CurrentLocationListener locationListener = new CurrentLocationListener();
+        final CountDownLatch latch = new CountDownLatch(1);
+        final AtomicReference<Location> result = new AtomicReference<>();
+        final CancellationSignal cancellation = new CancellationSignal();
+
         try {
-            locationManager.requestSingleUpdate(criteria, locationListener, Looper.getMainLooper());
-            if (!locationListener.mCountDownLatch.await(timeout, TimeUnit.MILLISECONDS)) {
+            LocationManagerCompat.getCurrentLocation(
+                    locationManager,
+                    provider,
+                    cancellation,
+                    ContextCompat.getMainExecutor(mContext),
+                    location -> {
+                        result.set(location);
+                        latch.countDown();
+                    });
+
+            if (!latch.await(timeout, TimeUnit.MILLISECONDS)) {
                 throw new TimeoutException();
             }
-            return locationListener.mLocation;
+            return result.get();
+        } catch (IllegalArgumentException e) {
+            throw new TimeoutException(e.getMessage());
         } finally {
-            locationManager.removeUpdates(locationListener);
+            cancellation.cancel();
         }
     }
 
-    static class CurrentLocationListener implements LocationListener {
-        Location mLocation = null;
-        final CountDownLatch mCountDownLatch = new CountDownLatch(1);
+    private String findProvider(android.location.LocationManager locationManager, boolean enableHighAccuracy) {
+        boolean gpsEnabled = locationManager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER);
+        boolean networkEnabled = locationManager.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER);
 
-        @Override
-        public void onLocationChanged(Location location) {
-            mLocation = location;
-            mCountDownLatch.countDown();
+        if (enableHighAccuracy) {
+            if (gpsEnabled) return android.location.LocationManager.GPS_PROVIDER;
+            if (networkEnabled) return android.location.LocationManager.NETWORK_PROVIDER;
+        } else {
+            if (networkEnabled) return android.location.LocationManager.NETWORK_PROVIDER;
+            if (gpsEnabled) return android.location.LocationManager.GPS_PROVIDER;
         }
 
-        @Override
-        public void onStatusChanged(String s, int i, Bundle bundle) {
-
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                && locationManager.isProviderEnabled(android.location.LocationManager.FUSED_PROVIDER)) {
+            return android.location.LocationManager.FUSED_PROVIDER;
         }
 
-        @Override
-        public void onProviderEnabled(String s) {
-
-        }
-
-        @Override
-        public void onProviderDisabled(String s) {
-
-        }
+        return null;
     }
 }

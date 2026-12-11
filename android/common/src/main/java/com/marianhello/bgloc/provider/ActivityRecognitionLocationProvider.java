@@ -1,44 +1,57 @@
 package com.marianhello.bgloc.provider;
 
-import static com.marianhello.utils.SystemUtils.getMuttableIntentFlag;
+import static com.marianhello.utils.SystemUtils.getIntentFlag;
 
+import android.Manifest;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.location.Location;
-import android.os.Bundle;
-import android.os.PowerManager;
-import android.util.Log;
+import android.os.Build;
+import android.os.Looper;
 
-import com.google.android.gms.common.ConnectionResult;
-import com.google.android.gms.common.api.GoogleApiClient;
+import androidx.core.content.ContextCompat;
+
 import com.google.android.gms.location.ActivityRecognition;
+import com.google.android.gms.location.ActivityRecognitionClient;
 import com.google.android.gms.location.ActivityRecognitionResult;
 import com.google.android.gms.location.DetectedActivity;
-import com.google.android.gms.location.LocationListener;
+import com.google.android.gms.location.FusedLocationProviderClient;
+import com.google.android.gms.location.LocationCallback;
 import com.google.android.gms.location.LocationRequest;
+import com.google.android.gms.location.LocationResult;
 import com.google.android.gms.location.LocationServices;
+import com.google.android.gms.location.Priority;
 import com.marianhello.bgloc.Config;
 import com.marianhello.bgloc.data.BackgroundActivity;
 
 import java.util.ArrayList;
+import java.util.List;
 
-public class ActivityRecognitionLocationProvider extends AbstractLocationProvider implements GoogleApiClient.ConnectionCallbacks,
-        GoogleApiClient.OnConnectionFailedListener, LocationListener {
+/**
+ * Activity recognition provider built on the current Google Play services
+ * location and activity APIs. The previous implementation used the removed
+ * GoogleApiClient / FusedLocationApi classes.
+ */
+public class ActivityRecognitionLocationProvider extends AbstractLocationProvider {
 
     private static final String TAG = ActivityRecognitionLocationProvider.class.getSimpleName();
-    private static final String P_NAME = " com.marianhello.bgloc";
+    private static final String P_NAME = "com.marianhello.bgloc";
     private static final String DETECTED_ACTIVITY_UPDATE = P_NAME + ".DETECTED_ACTIVITY_UPDATE";
 
-    private GoogleApiClient googleApiClient;
+    private FusedLocationProviderClient fusedLocationClient;
+    private ActivityRecognitionClient activityRecognitionClient;
+    private LocationCallback locationCallback;
     private PendingIntent detectedActivitiesPI;
 
-    private boolean isStarted = true;
+    private boolean isStarted = false;
     private boolean isTracking = false;
     private boolean isWatchingActivity = false;
-    private Location lastLocation;
+    private boolean activityPermissionWarned = false;
+
     private DetectedActivity lastActivity = new DetectedActivity(DetectedActivity.UNKNOWN, 100);
 
     public ActivityRecognitionLocationProvider(Context context) {
@@ -50,22 +63,56 @@ public class ActivityRecognitionLocationProvider extends AbstractLocationProvide
     public void onCreate() {
         super.onCreate();
 
-        Intent detectedActivitiesIntent = new Intent(DETECTED_ACTIVITY_UPDATE).setPackage(mContext.getPackageName());
-        detectedActivitiesPI = PendingIntent.getBroadcast(mContext, 9002, detectedActivitiesIntent, getMuttableIntentFlag(PendingIntent.FLAG_UPDATE_CURRENT));
-        registerReceiver(detectedActivitiesReceiver, new IntentFilter(DETECTED_ACTIVITY_UPDATE));
+        fusedLocationClient = LocationServices.getFusedLocationProviderClient(mContext);
+        activityRecognitionClient = ActivityRecognition.getClient(mContext);
+
+        Intent detectedActivitiesIntent = new Intent(DETECTED_ACTIVITY_UPDATE)
+                .setPackage(mContext.getPackageName());
+        detectedActivitiesPI = PendingIntent.getBroadcast(
+                mContext, 9002, detectedActivitiesIntent,
+                getIntentFlag(PendingIntent.FLAG_UPDATE_CURRENT));
+
+        IntentFilter filter = new IntentFilter(DETECTED_ACTIVITY_UPDATE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // Activity recognition results are delivered by Google Play
+            // services through our explicit PendingIntent.
+            mContext.registerReceiver(detectedActivitiesReceiver, filter, Context.RECEIVER_EXPORTED);
+        } else {
+            mContext.registerReceiver(detectedActivitiesReceiver, filter);
+        }
+
+        locationCallback = new LocationCallback() {
+            @Override
+            public void onLocationResult(LocationResult locationResult) {
+                if (locationResult == null) {
+                    return;
+                }
+                for (Location location : locationResult.getLocations()) {
+                    onLocationChanged(location);
+                }
+            }
+        };
     }
 
     @Override
     public void onStart() {
+        if (isStarted) {
+            return;
+        }
+
         logger.info("Start recording");
-        this.isStarted = true;
+        isStarted = true;
         attachRecorder();
     }
 
     @Override
     public void onStop() {
+        if (!isStarted) {
+            return;
+        }
+
         logger.info("Stop recording");
-        this.isStarted = false;
+        isStarted = false;
         detachRecorder();
         stopTracking();
     }
@@ -84,7 +131,6 @@ public class ActivityRecognitionLocationProvider extends AbstractLocationProvide
         return isStarted;
     }
 
-    @Override
     public void onLocationChanged(Location location) {
         logger.debug("Location change: {}", location.toString());
 
@@ -96,23 +142,47 @@ public class ActivityRecognitionLocationProvider extends AbstractLocationProvide
 
         showDebugToast("acy:" + location.getAccuracy() + ",v:" + location.getSpeed());
 
-        lastLocation = location;
         handleLocation(location);
     }
 
     public void startTracking() {
-        if (isTracking) { return; }
+        if (isTracking || fusedLocationClient == null) {
+            return;
+        }
 
-        Integer priority = translateDesiredAccuracy(mConfig.getDesiredAccuracy());
-        LocationRequest locationRequest = LocationRequest.create()
-                .setPriority(priority) // this.accuracy
-                .setFastestInterval(mConfig.getFastestInterval())
-                .setInterval(mConfig.getInterval());
-        // .setSmallestDisplacement(mConfig.getStationaryRadius());
+        int priority = translateDesiredAccuracy(mConfig.getDesiredAccuracy());
+        long interval = mConfig.getInterval() != null ? mConfig.getInterval() : 60000L;
+        long fastestInterval = mConfig.getFastestInterval() != null
+                ? mConfig.getFastestInterval() : 120000L;
+        float minUpdateDistance = mConfig.getStationaryRadius() != null
+                ? Math.max(0f, mConfig.getStationaryRadius()) : 0f;
+
+        LocationRequest locationRequest = new LocationRequest.Builder(priority, interval)
+                .setMinUpdateIntervalMillis(Math.min(fastestInterval, interval))
+                .setMinUpdateDistanceMeters(minUpdateDistance)
+                .build();
+
         try {
-            LocationServices.FusedLocationApi.requestLocationUpdates(googleApiClient, locationRequest, this);
-            isTracking = true;
-            logger.debug("Start tracking with priority={} fastestInterval={} interval={} activitiesInterval={} stopOnStillActivity={}", priority, mConfig.getFastestInterval(), mConfig.getInterval(), mConfig.getActivitiesInterval(), mConfig.getStopOnStillActivity());
+            fusedLocationClient.requestLocationUpdates(
+                            locationRequest, locationCallback, Looper.getMainLooper())
+                    .addOnSuccessListener(unused -> {
+                        isTracking = true;
+                        logger.debug(
+                                "Start tracking with priority={} fastestInterval={} interval={} activitiesInterval={} stopOnStillActivity={}",
+                                priority,
+                                fastestInterval,
+                                interval,
+                                mConfig.getActivitiesInterval(),
+                                mConfig.getStopOnStillActivity());
+                    })
+                    .addOnFailureListener(error -> {
+                        isTracking = false;
+                        if (error instanceof SecurityException) {
+                            handleSecurityException((SecurityException) error);
+                        } else {
+                            logger.error("Location updates failed: {}", error.getMessage());
+                        }
+                    });
         } catch (SecurityException e) {
             logger.error("Security exception: {}", e.getMessage());
             this.handleSecurityException(e);
@@ -120,139 +190,139 @@ public class ActivityRecognitionLocationProvider extends AbstractLocationProvide
     }
 
     public void stopTracking() {
-        if (!isTracking) { return; }
+        if (!isTracking || fusedLocationClient == null) {
+            return;
+        }
 
-        LocationServices.FusedLocationApi.removeLocationUpdates(googleApiClient, this);
+        fusedLocationClient.removeLocationUpdates(locationCallback);
         isTracking = false;
     }
 
-    private void connectToPlayAPI() {
-        logger.debug("Connecting to Google Play Services");
-        googleApiClient =  new GoogleApiClient.Builder(mContext)
-                .addApi(LocationServices.API)
-                .addApi(ActivityRecognition.API)
-                .addConnectionCallbacks(this)
-                //.addOnConnectionFailedListener(this)
-                .build();
-        googleApiClient.connect();
-    }
-
-    private void disconnectFromPlayAPI() {
-        if (googleApiClient != null && googleApiClient.isConnected()) {
-            googleApiClient.disconnect();
-        }
-    }
-
     private void attachRecorder() {
-        if (googleApiClient == null) {
-            connectToPlayAPI();
-        } else if (googleApiClient.isConnected()) {
-            if (isWatchingActivity) { return; }
-            startTracking();
-            if (mConfig.getStopOnStillActivity()) {
-                ActivityRecognition.ActivityRecognitionApi.requestActivityUpdates(
-                        googleApiClient,
-                        mConfig.getActivitiesInterval(),
-                        detectedActivitiesPI
-                );
-                isWatchingActivity = true;
-            }
-        } else {
-            googleApiClient.connect();
+        if (!isStarted) {
+            return;
+        }
+
+        startTracking();
+
+        if (Boolean.TRUE.equals(mConfig.getStopOnStillActivity())) {
+            startActivityUpdates();
         }
     }
 
     private void detachRecorder() {
-        if (isWatchingActivity) {
-            logger.debug("Detaching recorder");
-            ActivityRecognition.ActivityRecognitionApi.removeActivityUpdates(googleApiClient, detectedActivitiesPI);
-            isWatchingActivity = false;
+        stopActivityUpdates();
+    }
+
+    private void startActivityUpdates() {
+        if (isWatchingActivity || activityRecognitionClient == null) {
+            return;
         }
-    }
 
-    @Override
-    public void onConnected(Bundle connectionHint) {
-        logger.debug("Connected to Google Play Services");
-        if (this.isStarted) {
-            attachRecorder();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !hasActivityRecognitionPermission()) {
+            if (!activityPermissionWarned) {
+                activityPermissionWarned = true;
+                logger.warn(
+                        "ACTIVITY_RECOGNITION permission is not granted; activity updates are disabled");
+            }
+            return;
         }
+
+        long interval = mConfig.getActivitiesInterval() != null
+                ? mConfig.getActivitiesInterval() : 10000L;
+
+        activityRecognitionClient
+                .requestActivityUpdates(interval, detectedActivitiesPI)
+                .addOnSuccessListener(unused -> {
+                    isWatchingActivity = true;
+                    logger.debug("Activity updates requested, interval={}", interval);
+                })
+                .addOnFailureListener(error ->
+                        logger.error("Activity updates failed: {}", error.getMessage()));
     }
 
-    @Override
-    public void onConnectionSuspended(int cause) {
-        // googleApiClient.connect();
-        logger.info("Connection to Google Play Services suspended");
+    private void stopActivityUpdates() {
+        if (!isWatchingActivity || activityRecognitionClient == null) {
+            return;
+        }
+
+        activityRecognitionClient
+                .removeActivityUpdates(detectedActivitiesPI)
+                .addOnCompleteListener(task -> isWatchingActivity = false);
     }
 
-    @Override
-    public void onConnectionFailed(ConnectionResult connectionResult) {
-        logger.error("Connection to Google Play Services failed");
+    private boolean hasActivityRecognitionPermission() {
+        return ContextCompat.checkSelfPermission(
+                mContext, Manifest.permission.ACTIVITY_RECOGNITION)
+                == PackageManager.PERMISSION_GRANTED;
     }
 
     /**
-     * Translates a number representing desired accuracy of Geolocation system from set [0, 10, 100, 1000].
-     * 0:  most aggressive, most accurate, worst battery drain
-     * 1000:  least aggressive, least accurate, best for battery.
+     * Translates a number representing desired accuracy of the geolocation
+     * system from the set [0, 10, 100, 1000, 10000].
      */
-    private Integer translateDesiredAccuracy(Integer accuracy) {
-        if (accuracy >= 10000) {
-            return LocationRequest.PRIORITY_NO_POWER;
+    private int translateDesiredAccuracy(Integer accuracy) {
+        int value = accuracy != null ? accuracy : 100;
+        if (value >= 10000) {
+            return Priority.PRIORITY_PASSIVE;
         }
-        if (accuracy >= 1000) {
-            return LocationRequest.PRIORITY_LOW_POWER;
+        if (value >= 1000) {
+            return Priority.PRIORITY_LOW_POWER;
         }
-        if (accuracy >= 100) {
-            return LocationRequest.PRIORITY_BALANCED_POWER_ACCURACY;
+        if (value >= 100) {
+            return Priority.PRIORITY_BALANCED_POWER_ACCURACY;
         }
-        if (accuracy >= 10) {
-            return LocationRequest.PRIORITY_HIGH_ACCURACY;
-        }
-        if (accuracy >= 0) {
-            return LocationRequest.PRIORITY_HIGH_ACCURACY;
-        }
-
-        return LocationRequest.PRIORITY_BALANCED_POWER_ACCURACY;
+        return Priority.PRIORITY_HIGH_ACCURACY;
     }
 
-
-    public static DetectedActivity getProbableActivity(ArrayList<DetectedActivity> detectedActivities) {
+    public static DetectedActivity getProbableActivity(List<DetectedActivity> detectedActivities) {
         int highestConfidence = 0;
-        DetectedActivity mostLikelyActivity = new DetectedActivity(0, DetectedActivity.UNKNOWN);
+        DetectedActivity mostLikelyActivity = new DetectedActivity(DetectedActivity.UNKNOWN, 0);
 
-        for(DetectedActivity da: detectedActivities) {
-            if(da.getType() != DetectedActivity.TILTING || da.getType() != DetectedActivity.UNKNOWN) {
-                Log.w(TAG, "Received a Detected Activity that was not tilting / unknown");
-                if (highestConfidence < da.getConfidence()) {
-                    highestConfidence = da.getConfidence();
-                    mostLikelyActivity = da;
-                }
+        if (detectedActivities == null) {
+            return mostLikelyActivity;
+        }
+
+        for (DetectedActivity da : detectedActivities) {
+            if (da.getType() == DetectedActivity.TILTING
+                    || da.getType() == DetectedActivity.UNKNOWN) {
+                continue;
+            }
+            if (highestConfidence < da.getConfidence()) {
+                highestConfidence = da.getConfidence();
+                mostLikelyActivity = da;
             }
         }
         return mostLikelyActivity;
     }
 
-    private BroadcastReceiver detectedActivitiesReceiver = new BroadcastReceiver() {
+    private final BroadcastReceiver detectedActivitiesReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             ActivityRecognitionResult result = ActivityRecognitionResult.extractResult(intent);
-            ArrayList<DetectedActivity> detectedActivities = (ArrayList) result.getProbableActivities();
+            if (result == null) {
+                return;
+            }
 
-            //Find the activity with the highest percentage
+            ArrayList<DetectedActivity> detectedActivities =
+                    (ArrayList) result.getProbableActivities();
+
+            // Find the activity with the highest confidence.
             lastActivity = getProbableActivity(detectedActivities);
 
-            logger.debug("Detected activity={} confidence={}", BackgroundActivity.getActivityString(lastActivity.getType()), lastActivity.getConfidence());
+            logger.debug("Detected activity={} confidence={}",
+                    BackgroundActivity.getActivityString(lastActivity.getType()),
+                    lastActivity.getConfidence());
 
             handleActivity(lastActivity);
 
             if (lastActivity.getType() == DetectedActivity.STILL) {
                 showDebugToast("Detected STILL Activity");
-                // stopTracking();
-                // we will delay stop tracking after position is found
+                // Stop tracking after the next position is found.
             } else {
                 showDebugToast("Detected ACTIVE Activity");
                 startTracking();
             }
-            //else do nothing
         }
     };
 
@@ -260,8 +330,11 @@ public class ActivityRecognitionLocationProvider extends AbstractLocationProvide
     public void onDestroy() {
         logger.info("Destroying ActivityRecognitionLocationProvider");
         onStop();
-        disconnectFromPlayAPI();
-        unregisterReceiver(detectedActivitiesReceiver);
+        try {
+            mContext.unregisterReceiver(detectedActivitiesReceiver);
+        } catch (IllegalArgumentException ignored) {
+            // Receiver was not registered.
+        }
         super.onDestroy();
     }
 }

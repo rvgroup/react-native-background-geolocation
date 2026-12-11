@@ -51,8 +51,11 @@ be claimed. AGP warns that compileSdk 37 exceeds its tested maximum of 36.1.
 
 1. Foreground-service startup/error handling, reboot and `stopOnTerminate` state
    consistency, including modern Android permission restrictions.
-2. Replace legacy GoogleApiClient location/activity APIs, then update their pinned
-   Play Services dependencies with provider-specific regression coverage.
+2. ~~Replace legacy GoogleApiClient location/activity APIs, then update their pinned
+   Play Services dependencies with provider-specific regression coverage.~~
+   Done in December 2026: the activity provider uses
+   `FusedLocationProviderClient` / `ActivityRecognitionClient` and Play Services
+   21.3.0. See [../MODERNIZATION_2026-12.md](../MODERNIZATION_2026-12.md).
 3. Verify RN instance recreation/New Architecture in a runnable RN consumer;
    modernize the native module only against that runtime fixture.
 4. Exercise background GPS, permission dialogs, process death and reboot on

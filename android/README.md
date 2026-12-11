@@ -1,15 +1,27 @@
-# Run tests
+# Android development
 
-# Unit
+Run unit tests:
 
-Notice: currently not possible - [read explanation](lib/src/test/java/com/marianhello/bgloc/react/ConfigMapperTest.java)
-
-```
-ndkDir=$(pwd)/react-ndk/all/x86_64 \
-  JAVA_OPTS="-Djava.library.path=\".:$ndkDir\"" \
-  LD_LIBRARY_PATH="$ndkDir:$LD_LIBRARY_PATH" ./gradlew lib:test
+```sh
+ANDROID_HOME="$HOME/Library/Android/sdk" \
+  ./gradlew -p android/common testDebugUnitTest
 ```
 
-# Instrumented
+Build the React Native module:
 
-Test, that run on android device can be run from Android Studio.
+```sh
+ANDROID_HOME="$HOME/Library/Android/sdk" \
+  ./gradlew -p android :lib:assembleDebug
+```
+
+Run the standalone verification app (debug + R8 release):
+
+```sh
+ANDROID_HOME="$HOME/Library/Android/sdk" \
+  ./gradlew -p android/verification :app:assembleDebug :app:assembleRelease
+```
+
+Instrumented tests run from Android Studio on a device or emulator.
+
+The repository `gradlew` is intentionally stored with LF line endings; do not
+commit CRLF shell scripts.

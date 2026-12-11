@@ -15,7 +15,8 @@ public class LocationMapper {
         out.putString("provider", location.getProvider());
         Integer locationProvider = location.getLocationProvider();
         if (locationProvider != null) out.putInt("locationProvider", locationProvider);
-        out.putDouble("time", new Long(location.getTime()).doubleValue());
+        out.putDouble("time", (double) location.getTime());
+        out.putDouble("elapsedRealtimeNanos", (double) location.getElapsedRealtimeNanos());
         out.putDouble("latitude", location.getLatitude());
         out.putDouble("longitude", location.getLongitude());
         if (location.hasAccuracy()) out.putDouble("accuracy", location.getAccuracy());

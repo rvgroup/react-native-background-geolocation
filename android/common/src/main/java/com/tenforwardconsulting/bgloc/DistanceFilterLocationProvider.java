@@ -11,7 +11,7 @@ Differences to original version:
 
 package com.tenforwardconsulting.bgloc;
 
-import static com.marianhello.utils.SystemUtils.getMuttableIntentFlag;
+import static com.marianhello.utils.SystemUtils.getIntentFlag;
 
 import android.app.AlarmManager;
 import android.app.PendingIntent;
@@ -87,19 +87,19 @@ public class DistanceFilterLocationProvider extends AbstractLocationProvider imp
         alarmManager = (AlarmManager) mContext.getSystemService(Context.ALARM_SERVICE);
 
         // Stop-detection PI
-        stationaryAlarmPI = PendingIntent.getBroadcast(mContext, 0, new Intent(STATIONARY_ALARM_ACTION).setPackage(mContext.getPackageName()), getMuttableIntentFlag(0));
+        stationaryAlarmPI = PendingIntent.getBroadcast(mContext, 0, new Intent(STATIONARY_ALARM_ACTION).setPackage(mContext.getPackageName()), getIntentFlag(0));
         registerReceiver(stationaryAlarmReceiver, new IntentFilter(STATIONARY_ALARM_ACTION));
 
         // Stationary region PI
-        stationaryRegionPI = PendingIntent.getBroadcast(mContext, 0, new Intent(STATIONARY_REGION_ACTION).setPackage(mContext.getPackageName()), getMuttableIntentFlag(0));
+        stationaryRegionPI = PendingIntent.getBroadcast(mContext, 0, new Intent(STATIONARY_REGION_ACTION).setPackage(mContext.getPackageName()), getIntentFlag(0));
         registerReceiver(stationaryRegionReceiver, new IntentFilter(STATIONARY_REGION_ACTION));
 
         // Stationary location monitor PI
-        stationaryLocationPollingPI = PendingIntent.getBroadcast(mContext, 0, new Intent(STATIONARY_LOCATION_MONITOR_ACTION).setPackage(mContext.getPackageName()), getMuttableIntentFlag(0));
+        stationaryLocationPollingPI = PendingIntent.getBroadcast(mContext, 0, new Intent(STATIONARY_LOCATION_MONITOR_ACTION).setPackage(mContext.getPackageName()), getIntentFlag(0));
         registerReceiver(stationaryLocationMonitorReceiver, new IntentFilter(STATIONARY_LOCATION_MONITOR_ACTION));
 
         // One-shot PI (TODO currently unused)
-        singleUpdatePI = PendingIntent.getBroadcast(mContext, 0, new Intent(SINGLE_LOCATION_UPDATE_ACTION).setPackage(mContext.getPackageName()), getMuttableIntentFlag(PendingIntent.FLAG_CANCEL_CURRENT));
+        singleUpdatePI = PendingIntent.getBroadcast(mContext, 0, new Intent(SINGLE_LOCATION_UPDATE_ACTION).setPackage(mContext.getPackageName()), getIntentFlag(PendingIntent.FLAG_CANCEL_CURRENT));
         registerReceiver(singleUpdateReceiver, new IntentFilter(SINGLE_LOCATION_UPDATE_ACTION));
 
         // Location criteria
@@ -204,11 +204,24 @@ public class DistanceFilterLocationProvider extends AbstractLocationProvider imp
                     }
                 }
             } else {
-                locationManager.requestLocationUpdates(locationManager.getBestProvider(criteria, true), mConfig.getInterval(), scaledDistanceFilter, this);
+                String provider = locationManager.getBestProvider(criteria, true);
+                if (provider == null && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                    provider = LocationManager.GPS_PROVIDER;
+                }
+                if (provider == null && locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                    provider = LocationManager.NETWORK_PROVIDER;
+                }
+                if (provider != null) {
+                    locationManager.requestLocationUpdates(provider, mConfig.getInterval(), scaledDistanceFilter, this);
+                } else {
+                    logger.warn("No enabled location provider is available");
+                }
             }
         } catch (SecurityException e) {
             logger.error("Security exception: {}", e.getMessage());
             this.handleSecurityException(e);
+        } catch (IllegalArgumentException e) {
+            logger.error("Location provider is not available: {}", e.getMessage());
         }
     }
 

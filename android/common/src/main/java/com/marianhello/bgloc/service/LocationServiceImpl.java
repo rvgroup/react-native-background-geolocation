@@ -21,7 +21,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.net.ConnectivityManager;
-import android.net.NetworkInfo;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Bundle;
@@ -62,9 +63,7 @@ import com.marianhello.bgloc.sync.SyncService;
 import com.marianhello.logging.LoggerManager;
 import com.marianhello.logging.UncaughtExceptionLogger;
 
-import org.chromium.content.browser.ThreadUtils;
 import org.json.JSONException;
-
 import static com.marianhello.bgloc.service.LocationServiceIntentBuilder.containsCommand;
 import static com.marianhello.bgloc.service.LocationServiceIntentBuilder.containsMessage;
 import static com.marianhello.bgloc.service.LocationServiceIntentBuilder.getCommand;
@@ -258,6 +257,13 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
             mPostLocationTask.shutdown();
         }
 
+        try {
+            if (Boolean.TRUE.equals(getConfig().getStopOnTerminate())) {
+                LocationWorkerManager.stopWorker(this);
+            }
+        } catch (Exception ex) {
+            logger.warn("Unable to stop worker on service destroy: {}", ex.getMessage());
+        }
 
         unregisterReceiver(connectivityChangeReceiver);
 
@@ -373,15 +379,10 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
         mProvider.onConfigure(mConfig);
 
         sIsRunning = true;
-        ThreadUtils.runOnUiThreadBlocking(new Runnable() {
-            @Override
-            public void run() {
-                mProvider.onStart();
-                if (mConfig.getStartForeground()) {
-                    startForeground();
-                }
-            }
-        });
+        mProvider.onStart();
+        if (mConfig.getStartForeground()) {
+            startForeground();
+        }
 
         Bundle bundle = new Bundle();
         bundle.putInt("action", MSG_ON_SERVICE_STARTED);
@@ -405,7 +406,19 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
             mProvider.onStop();
         }
 
-        stopForeground(true);
+        // The service can also be stopped from the foreground notification
+        // action, bypassing BackgroundGeolocationFacade.stop().
+        LocationWorkerManager.stopWorker(this);
+        BackgroundGeolocationFacade.onServiceStopped();
+        try {
+            Config config = getConfig();
+            config.setIsStarted(false);
+            DAOFactory.createConfigurationDAO(this).persistConfiguration(config);
+        } catch (Exception ex) {
+            logger.warn("Unable to persist stopped state: {}", ex.getMessage());
+        }
+
+        stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
 
         broadcastMessage(MSG_ON_SERVICE_STOPPED);
@@ -424,6 +437,10 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
                     config.getSmallNotificationIcon(),
                     config.getNotificationIconColor());
 
+            if (!NotificationHelper.areNotificationsEnabled(this)) {
+                logger.warn("POST_NOTIFICATIONS is not granted; the foreground notification may not be visible");
+            }
+
             if (mProvider != null) {
                 mProvider.onCommand(LocationProvider.CMD_SWITCH_MODE,
                         LocationProvider.FOREGROUND_MODE);
@@ -438,16 +455,29 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
 
                 mIsInForeground = true;
             } catch (Exception ex) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    if (ex instanceof ForegroundServiceStartNotAllowedException) {
-                        if (BackgroundGeolocationFacade.isStarted()) {
-                            LocationWorkerManager.startWorker(this);
-                        }
-                        return;
+                // Android 12+ can reject a foreground service started from the
+                // background. Android 14+ can also reject an undeclared or
+                // unauthorized foreground service type. Keep tracking through
+                // WorkManager instead of crashing the process.
+                boolean foregroundUnavailable =
+                        ex instanceof SecurityException
+                        || ex instanceof IllegalStateException
+                        || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                            && ex instanceof ForegroundServiceStartNotAllowedException)
+                        || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                            && "android.app.MissingForegroundServiceTypeException".equals(ex.getClass().getName()));
+
+                if (foregroundUnavailable && BackgroundGeolocationFacade.isStarted()) {
+                    logger.warn("Foreground service is unavailable, falling back to WorkManager: {}", ex.getMessage());
+                    if (mProvider != null) {
+                        mProvider.onCommand(LocationProvider.CMD_SWITCH_MODE,
+                                LocationProvider.BACKGROUND_MODE);
                     }
+                    LocationWorkerManager.startWorker(this);
+                    return;
                 }
 
-                ex.printStackTrace();
+                logger.error("Starting foreground service failed", ex);
             }
         }
     }
@@ -455,7 +485,7 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
     @Override
     public synchronized void stopForeground() {
         if (sIsRunning && mIsInForeground) {
-            stopForeground(true);
+            stopForeground(STOP_FOREGROUND_REMOVE);
             if (mProvider != null) {
                 mProvider.onCommand(LocationProvider.CMD_SWITCH_MODE,
                         LocationProvider.BACKGROUND_MODE);
@@ -476,12 +506,12 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
 
         mPostLocationTask.setConfig(mConfig);
 
-        ThreadUtils.runOnUiThread(new Runnable() {
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
             @Override
             public void run() {
                 if (sIsRunning) {
                     if (currentConfig.getStartForeground() == true && mConfig.getStartForeground() == false) {
-                        stopForeground(true);
+                        stopForeground(STOP_FOREGROUND_REMOVE);
                     }
 
                     if (mConfig.getStartForeground() == true) {
@@ -551,10 +581,12 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
             return;
         }
 
-        ThreadUtils.runOnUiThread(new Runnable() {
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
             @Override
             public void run() {
-                mProvider.onCommand(command, arg1);
+                if (mProvider != null) {
+                    mProvider.onCommand(command, arg1);
+                }
             }
         });
     }
@@ -672,7 +704,9 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
     @Override
     public Intent registerReceiver(BroadcastReceiver receiver, IntentFilter filter) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            return super.registerReceiver(receiver, filter, null, mServiceHandler, Context.RECEIVER_EXPORTED);
+            // CONNECTIVITY_ACTION is a protected system broadcast, so an
+            // unexported receiver still receives it.
+            return super.registerReceiver(receiver, filter, null, mServiceHandler, Context.RECEIVER_NOT_EXPORTED);
         } else {
             return super.registerReceiver(receiver, filter, null, mServiceHandler);
         }
@@ -764,8 +798,22 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
     private boolean isNetworkAvailable() {
         ConnectivityManager cm =
                 (ConnectivityManager) this.getSystemService(Context.CONNECTIVITY_SERVICE);
-        NetworkInfo activeNetwork = cm.getActiveNetworkInfo();
-        return activeNetwork != null && activeNetwork.isConnectedOrConnecting();
+        if (cm == null) {
+            return false;
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Network network = cm.getActiveNetwork();
+            if (network == null) {
+                return false;
+            }
+            NetworkCapabilities capabilities = cm.getNetworkCapabilities(network);
+            return capabilities != null
+                    && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        }
+
+        return true;
     }
 
     public long getServiceId() {

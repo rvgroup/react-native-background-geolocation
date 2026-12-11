@@ -18,6 +18,7 @@ import android.util.Log;
 import com.marianhello.bgloc.data.ConfigurationDAO;
 import com.marianhello.bgloc.data.DAOFactory;
 import com.marianhello.bgloc.service.LocationServiceImpl;
+import com.marianhello.bgloc.service.LocationWorkerManager;
 
 import org.json.JSONException;
 
@@ -28,7 +29,7 @@ public class BootCompletedReceiver extends BroadcastReceiver {
     private static final String TAG = BootCompletedReceiver.class.getName();
 
     @Override
-     public void onReceive(Context context, Intent intent) {
+    public void onReceive(Context context, Intent intent) {
         Log.d(TAG, "Received boot completed");
         ConfigurationDAO dao = DAOFactory.createConfigurationDAO(context);
         Config config = null;
@@ -39,21 +40,30 @@ public class BootCompletedReceiver extends BroadcastReceiver {
             //noop
         }
 
-        if (config == null) { return; }
+        if (config == null || !Boolean.TRUE.equals(config.getStartOnBoot())) {
+            return;
+        }
 
         Log.d(TAG, "Boot completed " + config.toString());
+        Log.i(TAG, "Starting service after boot");
 
-        if (config.getStartOnBoot()) {
-            Log.i(TAG, "Starting service after boot");
-            Intent locationServiceIntent = new Intent(context, LocationServiceImpl.class);
-            locationServiceIntent.addFlags(Intent.FLAG_FROM_BACKGROUND);
-            locationServiceIntent.putExtra("config", config);
+        Intent locationServiceIntent = new Intent(context, LocationServiceImpl.class);
+        locationServiceIntent.addFlags(Intent.FLAG_FROM_BACKGROUND);
+        locationServiceIntent.putExtra("config", config);
 
+        try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(locationServiceIntent);
             } else {
                 context.startService(locationServiceIntent);
             }
+        } catch (Exception ex) {
+            // Android 12+ and OEM power managers may reject a foreground
+            // service start from BOOT_COMPLETED. Keep tracking through
+            // WorkManager instead of crashing the boot receiver.
+            Log.w(TAG, "Foreground service start after boot was rejected", ex);
+            LocationWorkerManager.beginTracking(context);
+            LocationWorkerManager.startWorker(context);
         }
-     }
+    }
 }

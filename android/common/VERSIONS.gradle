@@ -4,7 +4,7 @@ def DEFAULT_COMPILE_SDK_VERSION = 37
 def DEFAULT_BUILD_TOOLS_VERSION = "34.0.0"
 def DEFAULT_TARGET_SDK_VERSION = 36
 def DEFAULT_MIN_SDK_VERSION = 24
-def DEFAULT_PLAY_SERVICES_VERSION = "17.0.0"
+def DEFAULT_PLAY_SERVICES_VERSION = "21.3.0"
 def DEFAULT_REACT_NATIVE_LIB_VERSION = "0.87.1"
 
 def RESOURCE_PREFIX = "mauron85_bgloc_"
@@ -47,6 +47,19 @@ ext {
             playServicesVersion = rootProject.playServicesVersion
         } else if (rootProject.hasProperty('googlePlayServicesVersion')) {
             playServicesVersion = rootProject.googlePlayServicesVersion
+        } else if (rootProject.hasProperty('googlePlayServicesLocationVersion')) {
+            playServicesVersion = rootProject.googlePlayServicesLocationVersion
+        }
+
+        try {
+            def major = playServicesVersion.toString().tokenize('.')[0] as Integer
+            if (major < 21) {
+                throw new GradleException(
+                    "react-native-background-geolocation requires Play Services Location 21.0.0+ " +
+                    "(found ${playServicesVersion}). Remove the old playServicesVersion override.")
+            }
+        } catch (NumberFormatException ignored) {
+            // Let Gradle resolve an unusual version string.
         }
 
         return playServicesVersion
@@ -101,10 +114,12 @@ ext {
     }
 
     androidLibs = [
-        core: [group: 'androidx.core', name: 'core', version: '1.9.0'],
-        appcompat: [group: 'androidx.appcompat', name: 'appcompat', version: '1.6.1'],
+        core: [group: 'androidx.core', name: 'core', version: '1.16.0'],
+        appcompat: [group: 'androidx.appcompat', name: 'appcompat', version: '1.7.1'],
         localBroadcastManager: [group: 'androidx.localbroadcastmanager', name: 'localbroadcastmanager', version: '1.1.0'],
         playServicesLocation: [group: 'com.google.android.gms', name: 'play-services-location', version: getPlayServicesVersion()],
+        work: [group: 'androidx.work', name: 'work-runtime', version: '2.10.5'],
+        concurrentFutures: [group: 'androidx.concurrent', name: 'concurrent-futures', version: '1.2.0'],
     ]
 
     libs = [

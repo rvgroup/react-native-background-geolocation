@@ -13,10 +13,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.provider.Settings.SettingNotFoundException;
 import androidx.core.content.ContextCompat;
+import androidx.core.location.LocationManagerCompat;
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
-import android.text.TextUtils;
 
 import com.github.jparkie.promise.Promise;
 import com.intentfilter.androidpermissions.PermissionManager;
@@ -182,7 +181,11 @@ public class BackgroundGeolocationFacade {
     private synchronized void registerLocationModeChangeReceiver() {
         if (mLocationModeChangeReceiverRegistered) return;
 
-        getContext().registerReceiver(locationModeChangeReceiver, new IntentFilter(android.location.LocationManager.MODE_CHANGED_ACTION));
+        ContextCompat.registerReceiver(
+                getContext(),
+                locationModeChangeReceiver,
+                new IntentFilter(android.location.LocationManager.MODE_CHANGED_ACTION),
+                ContextCompat.RECEIVER_NOT_EXPORTED);
         mLocationModeChangeReceiverRegistered = true;
     }
 
@@ -434,19 +437,12 @@ public class BackgroundGeolocationFacade {
 
     public boolean locationServicesEnabled() throws PluginException {
         Context context = getContext();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-            int locationMode = 0;
-            try {
-                locationMode = Settings.Secure.getInt(context.getContentResolver(), Settings.Secure.LOCATION_MODE);
-                return locationMode != Settings.Secure.LOCATION_MODE_OFF;
-            } catch (SettingNotFoundException e) {
-                logger.error("Location services check failed", e);
-                throw new PluginException("Location services check failed", e, PluginException.SETTINGS_ERROR);
-            }
-        } else {
-            String locationProviders = Settings.Secure.getString(context.getContentResolver(), Settings.Secure.LOCATION_PROVIDERS_ALLOWED);
-            return !TextUtils.isEmpty(locationProviders);
+        android.location.LocationManager locationManager =
+                (android.location.LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
+        if (locationManager == null) {
+            return false;
         }
+        return LocationManagerCompat.isLocationEnabled(locationManager);
     }
 
     public void registerHeadlessTask(final String taskRunnerClass) {
@@ -487,6 +483,15 @@ public class BackgroundGeolocationFacade {
 
     public static boolean isStarted() {
         return mIsStarted;
+    }
+
+    /**
+     * Called by the service when it stops itself (for example from the
+     * foreground notification action) so the process-wide state stays
+     * consistent with the persisted configuration.
+     */
+    public static void onServiceStopped() {
+        mIsStarted = false;
     }
 
     private boolean getIsStartedFlag() {

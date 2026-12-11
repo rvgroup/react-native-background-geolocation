@@ -148,10 +148,10 @@ public class BackgroundLocation implements Parcelable {
         l.hasSpeed = location.hasSpeed();
         l.hasBearing = location.hasBearing();
         l.extras = location.getExtras();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
-            l.elapsedRealtimeNanos = location.getElapsedRealtimeNanos();
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR2) {
+        l.elapsedRealtimeNanos = location.getElapsedRealtimeNanos();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            l.setIsFromMockProvider(location.isMock());
+        } else {
             l.setIsFromMockProvider(location.isFromMockProvider());
         }
 

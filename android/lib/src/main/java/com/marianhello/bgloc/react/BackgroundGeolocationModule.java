@@ -1,6 +1,8 @@
 package com.marianhello.bgloc.react;
 
+import android.Manifest;
 import android.content.Context;
+import android.os.Build;
 
 import com.facebook.react.bridge.Arguments;
 import com.facebook.react.bridge.Callback;
@@ -12,6 +14,7 @@ import com.facebook.react.bridge.ReadableMap;
 import com.facebook.react.bridge.WritableArray;
 import com.facebook.react.bridge.WritableMap;
 import com.facebook.react.modules.core.DeviceEventManagerModule;
+import com.intentfilter.androidpermissions.PermissionManager;
 import com.marianhello.bgloc.BackgroundGeolocationFacade;
 import com.marianhello.bgloc.Config;
 import com.marianhello.bgloc.PluginDelegate;
@@ -26,6 +29,7 @@ import com.marianhello.logging.LoggerManager;
 import org.json.JSONException;
 
 import java.util.Collection;
+import java.util.Collections;
 import com.marianhello.utils.RecentLocationKeys;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -108,6 +112,49 @@ public class BackgroundGeolocationModule extends ReactContextBaseJavaModule impl
     @Override
     public String getName() {
         return "BackgroundGeolocation";
+    }
+
+    /**
+     * NativeEventEmitter contract. The module emits through the global device
+     * event emitter, so only the listener counter needs to be acknowledged.
+     */
+    @ReactMethod
+    public void addListener(String eventName) {
+        // no-op
+    }
+
+    @ReactMethod
+    public void removeListeners(double count) {
+        // no-op
+    }
+
+    /**
+     * Explicitly request the Android 10+ activity recognition permission.
+     * It is optional for the activity provider; without it background
+     * activity updates are disabled but location tracking keeps working.
+     */
+    @ReactMethod
+    public void requestActivityRecognitionPermission(final Callback success, final Callback error) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            invokeCallback(success, true);
+            return;
+        }
+
+        PermissionManager.getInstance(getContext()).checkPermissions(
+                Collections.singletonList(Manifest.permission.ACTIVITY_RECOGNITION),
+                new PermissionManager.PermissionRequestListener() {
+                    @Override
+                    public void onPermissionGranted() {
+                        invokeCallback(success, true);
+                    }
+
+                    @Override
+                    public void onPermissionDenied() {
+                        invokeCallback(error, ErrorMap.from(
+                                "Activity recognition permission denied",
+                                PluginException.PERMISSION_DENIED_ERROR));
+                    }
+                });
     }
 
     /**
@@ -328,7 +375,7 @@ public class BackgroundGeolocationModule extends ReactContextBaseJavaModule impl
                     out.putInt("context", logEntry.getContext());
                     out.putString("level", logEntry.getLevel());
                     out.putString("message", logEntry.getMessage());
-                    out.putString("timestamp", new Long(logEntry.getTimestamp()).toString());
+                    out.putString("timestamp", Long.toString(logEntry.getTimestamp()));
                     out.putString("logger", logEntry.getLoggerName());
                     if (logEntry.hasStackTrace()) {
                         out.putString("stackTrace", logEntry.getStackTrace());
