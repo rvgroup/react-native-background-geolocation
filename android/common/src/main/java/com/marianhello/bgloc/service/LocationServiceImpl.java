@@ -119,6 +119,9 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
     private HandlerThread mHandlerThread;
     private ServiceHandler mServiceHandler;
     private LocationDAO mLocationDAO;
+    private static final String HEADLESS_PREFS = "com.marianhello.bgloc.headless";
+    private static final String HEADLESS_TASK_RUNNER_KEY = "taskRunnerClass";
+
     private PostLocationTask mPostLocationTask;
     private String mHeadlessTaskRunnerClass;
     private TaskRunner mHeadlessTaskRunner;
@@ -175,6 +178,10 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
 
         logger = LoggerManager.getLogger(LocationServiceImpl.class);
         logger.info("Creating LocationServiceImpl");
+
+        mHeadlessTaskRunnerClass =
+                getSharedPreferences(HEADLESS_PREFS, MODE_PRIVATE)
+                        .getString(HEADLESS_TASK_RUNNER_KEY, null);
 
         mServiceId = System.currentTimeMillis();
 
@@ -291,6 +298,7 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
         if (intent == null || !containsCommand(intent)) {
             // when service was killed and restarted we will restart service
             start();
+            startHeadlessTask();
             return START_STICKY;
         }
 
@@ -555,6 +563,10 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
     public synchronized void registerHeadlessTask(String taskRunnerClass) {
         logger.debug("Registering headless task");
         mHeadlessTaskRunnerClass = taskRunnerClass;
+        getSharedPreferences(HEADLESS_PREFS, MODE_PRIVATE)
+                .edit()
+                .putString(HEADLESS_TASK_RUNNER_KEY, taskRunnerClass)
+                .apply();
     }
 
     @Override

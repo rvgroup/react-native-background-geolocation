@@ -1,6 +1,6 @@
 package com.marianhello.bgloc.provider;
 
-import static com.marianhello.utils.SystemUtils.getIntentFlag;
+import static com.marianhello.utils.SystemUtils.getMuttableIntentFlag;
 
 import android.Manifest;
 import android.app.PendingIntent;
@@ -68,9 +68,11 @@ public class ActivityRecognitionLocationProvider extends AbstractLocationProvide
 
         Intent detectedActivitiesIntent = new Intent(DETECTED_ACTIVITY_UPDATE)
                 .setPackage(mContext.getPackageName());
+        // Activity recognition results are delivered through PendingIntent
+        // fill-in extras; the PendingIntent must remain mutable.
         detectedActivitiesPI = PendingIntent.getBroadcast(
                 mContext, 9002, detectedActivitiesIntent,
-                getIntentFlag(PendingIntent.FLAG_UPDATE_CURRENT));
+                getMuttableIntentFlag(PendingIntent.FLAG_UPDATE_CURRENT));
 
         IntentFilter filter = new IntentFilter(DETECTED_ACTIVITY_UPDATE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

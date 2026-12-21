@@ -62,6 +62,7 @@ public class BackgroundGeolocationFacade {
     private static volatile boolean mIsPaused = false;
     private static volatile boolean mIsStarted = false;
     private long mStartGeneration;
+    private String mHeadlessTaskRunnerClass;
 
     private Config mConfig;
     private final Context mContext;
@@ -447,6 +448,7 @@ public class BackgroundGeolocationFacade {
 
     public void registerHeadlessTask(final String taskRunnerClass) {
         logger.info("Registering headless task: {}", taskRunnerClass);
+        mHeadlessTaskRunnerClass = taskRunnerClass;
         mService.registerHeadlessTask(taskRunnerClass);
     }
 
@@ -463,6 +465,13 @@ public class BackgroundGeolocationFacade {
             mService.startForegroundService();
         } else {
             mService.start();
+        }
+
+        // The headless task is registered at app startup, often before the
+        // service is started; LocationServiceProxy drops commands while the
+        // service is stopped, so re-send it now that tracking is starting.
+        if (mHeadlessTaskRunnerClass != null) {
+            mService.registerHeadlessTask(mHeadlessTaskRunnerClass);
         }
 
         LocationWorkerManager.startWorker(mContext);

@@ -12,6 +12,7 @@ Differences to original version:
 package com.tenforwardconsulting.bgloc;
 
 import static com.marianhello.utils.SystemUtils.getIntentFlag;
+import static com.marianhello.utils.SystemUtils.getMuttableIntentFlag;
 
 import android.app.AlarmManager;
 import android.app.PendingIntent;
@@ -91,7 +92,10 @@ public class DistanceFilterLocationProvider extends AbstractLocationProvider imp
         registerReceiver(stationaryAlarmReceiver, new IntentFilter(STATIONARY_ALARM_ACTION));
 
         // Stationary region PI
-        stationaryRegionPI = PendingIntent.getBroadcast(mContext, 0, new Intent(STATIONARY_REGION_ACTION).setPackage(mContext.getPackageName()), getIntentFlag(0));
+        // addProximityAlert() delivers KEY_PROXIMITY_ENTERING via a fill-in
+        // Intent, so this PendingIntent must stay mutable on Android 11+
+        // (otherwise LocationManager throws "pending intent must be mutable").
+        stationaryRegionPI = PendingIntent.getBroadcast(mContext, 0, new Intent(STATIONARY_REGION_ACTION).setPackage(mContext.getPackageName()), getMuttableIntentFlag(0));
         registerReceiver(stationaryRegionReceiver, new IntentFilter(STATIONARY_REGION_ACTION));
 
         // Stationary location monitor PI
@@ -99,7 +103,9 @@ public class DistanceFilterLocationProvider extends AbstractLocationProvider imp
         registerReceiver(stationaryLocationMonitorReceiver, new IntentFilter(STATIONARY_LOCATION_MONITOR_ACTION));
 
         // One-shot PI (TODO currently unused)
-        singleUpdatePI = PendingIntent.getBroadcast(mContext, 0, new Intent(SINGLE_LOCATION_UPDATE_ACTION).setPackage(mContext.getPackageName()), getIntentFlag(PendingIntent.FLAG_CANCEL_CURRENT));
+        // requestSingleUpdate() also requires a mutable PendingIntent to add
+        // KEY_LOCATION_CHANGED extras.
+        singleUpdatePI = PendingIntent.getBroadcast(mContext, 0, new Intent(SINGLE_LOCATION_UPDATE_ACTION).setPackage(mContext.getPackageName()), getMuttableIntentFlag(PendingIntent.FLAG_CANCEL_CURRENT));
         registerReceiver(singleUpdateReceiver, new IntentFilter(SINGLE_LOCATION_UPDATE_ACTION));
 
         // Location criteria
