@@ -64,6 +64,9 @@ import com.marianhello.logging.LoggerManager;
 import com.marianhello.logging.UncaughtExceptionLogger;
 
 import org.json.JSONException;
+
+import java.util.Objects;
+
 import static com.marianhello.bgloc.service.LocationServiceIntentBuilder.containsCommand;
 import static com.marianhello.bgloc.service.LocationServiceIntentBuilder.containsMessage;
 import static com.marianhello.bgloc.service.LocationServiceIntentBuilder.getCommand;
@@ -517,31 +520,41 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
         new Handler(Looper.getMainLooper()).post(new Runnable() {
             @Override
             public void run() {
-                if (sIsRunning) {
-                    if (currentConfig.getStartForeground() == true && mConfig.getStartForeground() == false) {
-                        stopForeground(STOP_FOREGROUND_REMOVE);
-                    }
+                if (!sIsRunning) {
+                    // Service is not started (or has already stopped). The
+                    // configuration is stored in mConfig and will be applied
+                    // by start(), which creates the location provider.
+                    return;
+                }
 
-                    if (mConfig.getStartForeground() == true) {
-                        if (currentConfig.getStartForeground() == false) {
-                            // was not running in foreground, so start in foreground
-                            startForeground();
-                        } else {
-                            // was running in foreground, so just update existing notification
-                            Notification notification = new NotificationHelper.NotificationFactory(LocationServiceImpl.this).getNotification(
-                                    mConfig.getNotificationTitle(),
-                                    mConfig.getNotificationText(),
-                                    mConfig.getLargeNotificationIcon(),
-                                    mConfig.getSmallNotificationIcon(),
-                                    mConfig.getNotificationIconColor());
+                if (currentConfig.getStartForeground() == true && mConfig.getStartForeground() == false) {
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                }
 
-                            NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                            notificationManager.notify(NOTIFICATION_ID, notification);
-                        }
+                if (mConfig.getStartForeground() == true) {
+                    if (currentConfig.getStartForeground() == false) {
+                        // was not running in foreground, so start in foreground
+                        startForeground();
+                    } else {
+                        // was running in foreground, so just update existing notification
+                        Notification notification = new NotificationHelper.NotificationFactory(LocationServiceImpl.this).getNotification(
+                                mConfig.getNotificationTitle(),
+                                mConfig.getNotificationText(),
+                                mConfig.getLargeNotificationIcon(),
+                                mConfig.getSmallNotificationIcon(),
+                                mConfig.getNotificationIconColor());
+
+                        NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                        notificationManager.notify(NOTIFICATION_ID, notification);
                     }
                 }
 
-                if (currentConfig.getLocationProvider() != mConfig.getLocationProvider()) {
+                if (mProvider == null) {
+                    logger.warn("Location provider is not initialized; configuration will be applied on next start");
+                    return;
+                }
+
+                if (!Objects.equals(currentConfig.getLocationProvider(), mConfig.getLocationProvider())) {
                     boolean shouldStart = mProvider.isStarted();
                     mProvider.onDestroy();
                     LocationProviderFactory spf = new LocationProviderFactory(LocationServiceImpl.this);
