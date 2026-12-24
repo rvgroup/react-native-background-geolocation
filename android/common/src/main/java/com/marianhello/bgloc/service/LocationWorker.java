@@ -53,6 +53,8 @@ public class LocationWorker extends ListenableWorker {
                 return TAG;
             }
 
+            LocationServiceWatchdog.tryRestart(getApplicationContext());
+
             timeout = () -> finish(completer, Result.retry(), generation, null, false);
             handler.postDelayed(timeout, LOCATION_TIMEOUT_MS);
             try {

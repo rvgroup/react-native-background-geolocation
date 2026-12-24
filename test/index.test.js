@@ -241,3 +241,18 @@ test('startTaskAsync falls back to -1 on Android', async () => {
   const taskKey = await BackgroundGeolocation.startTaskAsync();
   assert.strictEqual(taskKey, -1);
 });
+
+test('switchModeAsync resolves after native success callback', async () => {
+  await BackgroundGeolocation.switchModeAsync(BackgroundGeolocation.FOREGROUND_MODE);
+  const call = nativeCalls.find(([name]) => name === 'switchMode');
+  assert.ok(call);
+  assert.strictEqual(call[1][0], BackgroundGeolocation.FOREGROUND_MODE);
+});
+
+test('getStationaryLocationAsync normalizes missing and null values to null', async () => {
+  nativeOverrides['getStationaryLocation:impl'] = success => success();
+  assert.strictEqual(await BackgroundGeolocation.getStationaryLocationAsync(), null);
+
+  nativeOverrides['getStationaryLocation:impl'] = success => success(null);
+  assert.strictEqual(await BackgroundGeolocation.getStationaryLocationAsync(), null);
+});

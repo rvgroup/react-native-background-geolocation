@@ -1,5 +1,23 @@
 ## Changelog
 
+### [Unreleased]
+
+### Fixed
+- Android: headless task registration no longer starts a stopped service or leaves a `START_STICKY` service without a location provider (root cause of `configure()` NPE).
+- Android: restarting a stopped service before `onDestroy()` now destroys the previous provider instead of leaking receivers/alarms; `stop()` tears down unstarted service instances.
+- Android: foreground state is reset correctly when switching `startForeground` off and back on.
+- Android: `configure()` ignores superseded configurations and catches provider setup errors on the main thread.
+- Android: WorkManager worker skips parallel location requests while the tracking service is healthy, and acts as a best-effort watchdog that restarts an unexpectedly killed service when tracking is still marked active.
+- Android: fixed activity-recognition update race on reconfiguration, invalid notification icon crashes, empty `LocationTask` provider ids, and `maxLocations` enforcement in the content-provider DAO.
+- Android: HTTP POST uses UTF-8 byte length (fixes non-ASCII bodies), closes connections, and recycles/returns location ids safely.
+- Android: `Config`/`NullString` semantics no longer rely on reference identity; notification options can be cleared; nullable Parcel fields no longer unbox `null`.
+- Android: `switchMode` invokes callbacks, `executeProviderCommand()` forwards provider commands through the service, and `getStationaryLocation` returns `null` when unavailable.
+- iOS: `getStationaryLocation` returns `null` instead of `false`; nil `NSError` formatting no longer crashes.
+
+### Added
+- Android: provider-command service intent, service watchdog, and regression tests for worker gating, watchdog, parcel/config round-trips, intent commands and headless registration (38 JVM tests).
+- JS: tests for `switchModeAsync` resolution and stationary location normalization (17 tests).
+
 ### [0.7.0] - 2026-12-07
 
 ### Added

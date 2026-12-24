@@ -164,7 +164,7 @@ export interface ConfigureOptions {
    *
    * @default "Background tracking"
    */
-  notificationTitle?: string;
+  notificationTitle?: string | null;
 
   /**
    * Custom notification text.
@@ -173,28 +173,28 @@ export interface ConfigureOptions {
    *
    * @default "ENABLED"
    */
-  notificationText?: string;
+  notificationText?: string | null;
 
   /**
    * The accent color (hex triplet) to use for the notification, e.g. #4CAF50.
    *
    * Platform: Android
    */
-  notificationIconColor?: string;
+  notificationIconColor?: string | null;
 
   /**
    * The filename of a custom large notification icon.
    *
    * Platform: Android
    */
-  notificationIconLarge?: string;
+  notificationIconLarge?: string | null;
 
   /**
    * The filename of a custom small notification icon.
    *
    * Platform: Android
    */
-  notificationIconSmall?: string;
+  notificationIconSmall?: string | null;
 
   /**
    * Activity type. Affects the iOS GPS algorithm.
@@ -229,14 +229,14 @@ export interface ConfigureOptions {
    *
    * Platform: all
    */
-  url?: string;
+  url?: string | null;
 
   /**
    * Server URL where failed locations are synced.
    *
    * Platform: all
    */
-  syncUrl?: string;
+  syncUrl?: string | null;
 
   /**
    * How many previously failed locations are sent to the server at once.

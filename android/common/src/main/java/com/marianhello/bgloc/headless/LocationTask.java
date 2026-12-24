@@ -24,7 +24,8 @@ public abstract class LocationTask extends Task {
         Bundle params = new Bundle();
 
         params.putString("provider", mLocation.getProvider());
-        params.putInt("locationProvider", mLocation.getLocationProvider());
+        Integer locationProvider = mLocation.getLocationProvider();
+        if (locationProvider != null) params.putInt("locationProvider", locationProvider);
         params.putLong("time", mLocation.getTime());
         params.putDouble("latitude", mLocation.getLatitude());
         params.putDouble("longitude", mLocation.getLongitude());

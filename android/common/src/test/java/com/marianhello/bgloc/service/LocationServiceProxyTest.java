@@ -46,5 +46,8 @@ public class LocationServiceProxyTest {
         assertEquals("com.example.headless.Runner",
                 LocationServiceImpl.getPersistedHeadlessTaskRunner(app));
         assertTrue(context.startedServices.isEmpty());
+
+        proxy.executeProviderCommand(1, 0);
+        assertTrue(context.startedServices.isEmpty());
     }
 }

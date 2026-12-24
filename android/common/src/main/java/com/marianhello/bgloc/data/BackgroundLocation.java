@@ -107,9 +107,9 @@ public class BackgroundLocation implements Parcelable {
     private static BackgroundLocation fromParcel(Parcel in) {
         BackgroundLocation l = new BackgroundLocation();
 
-        l.locationId = in.readLong();
-        l.locationProvider = in.readInt();
-        l.batchStartMillis = in.readLong();
+        l.locationId = (Long) in.readValue(Long.class.getClassLoader());
+        l.locationProvider = (Integer) in.readValue(Integer.class.getClassLoader());
+        l.batchStartMillis = (Long) in.readValue(Long.class.getClassLoader());
         l.provider = in.readString();
         l.latitude = in.readDouble();
         l.longitude = in.readDouble();
@@ -127,7 +127,7 @@ public class BackgroundLocation implements Parcelable {
         l.hasRadius = in.readInt() != 0;
         l.mockFlags = in.readInt();
         l.status = in.readInt();
-        l.extras = in.readBundle();
+        l.extras = in.readBundle(BackgroundLocation.class.getClassLoader());
 
         return l;
     }
@@ -202,9 +202,9 @@ public class BackgroundLocation implements Parcelable {
 
     @Override
     public void writeToParcel(Parcel dest, int flags) {
-        dest.writeLong(locationId);
-        dest.writeInt(locationProvider);
-        dest.writeLong(batchStartMillis);
+        dest.writeValue(locationId);
+        dest.writeValue(locationProvider);
+        dest.writeValue(batchStartMillis);
         dest.writeString(provider);
         dest.writeDouble(latitude);
         dest.writeDouble(longitude);

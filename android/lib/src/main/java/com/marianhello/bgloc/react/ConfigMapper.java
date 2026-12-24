@@ -107,35 +107,35 @@ public class ConfigMapper {
             out.putBoolean("debug", config.isDebugging());
         }
         if (config.getNotificationTitle() != null) {
-            if (config.getNotificationTitle() != Config.NullString) {
+            if (!Config.isNullString(config.getNotificationTitle())) {
                 out.putString("notificationTitle", config.getNotificationTitle());
             } else {
                 out.putNull("notificationTitle");
             }
         }
         if (config.getNotificationText() != null) {
-            if (config.getNotificationText() != Config.NullString) {
+            if (!Config.isNullString(config.getNotificationText())) {
                 out.putString("notificationText", config.getNotificationText());
             } else {
                 out.putNull("notificationText");
             }
         }
         if (config.getLargeNotificationIcon() != null) {
-            if (config.getLargeNotificationIcon() != Config.NullString) {
+            if (!Config.isNullString(config.getLargeNotificationIcon())) {
                 out.putString("notificationIconLarge", config.getLargeNotificationIcon());
             } else {
                 out.putNull("notificationIconLarge");
             }
         }
         if (config.getSmallNotificationIcon() != null) {
-            if (config.getSmallNotificationIcon() != Config.NullString) {
+            if (!Config.isNullString(config.getSmallNotificationIcon())) {
                 out.putString("notificationIconSmall", config.getSmallNotificationIcon());
             } else {
                 out.putNull("notificationIconSmall");
             }
         }
         if (config.getNotificationIconColor() != null) {
-            if (config.getNotificationIconColor() != Config.NullString) {
+            if (!Config.isNullString(config.getNotificationIconColor())) {
                 out.putString("notificationIconColor", config.getNotificationIconColor());
             } else {
                 out.putNull("notificationIconColor");
@@ -169,14 +169,14 @@ public class ConfigMapper {
             out.putBoolean("stopOnStillActivity", config.getStopOnStillActivity());
         }
         if (config.getUrl() != null) {
-            if (config.getUrl() != Config.NullString) {
+            if (!Config.isNullString(config.getUrl())) {
                 out.putString("url", config.getUrl());
             } else {
                 out.putNull("url");
             }
         }
         if (config.getSyncUrl() != null) {
-            if (config.getSyncUrl() != Config.NullString) {
+            if (!Config.isNullString(config.getSyncUrl())) {
                 out.putString("syncUrl", config.getSyncUrl());
             } else {
                 out.putNull("syncUrl");

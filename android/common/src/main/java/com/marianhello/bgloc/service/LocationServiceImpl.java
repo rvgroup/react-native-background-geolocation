@@ -124,6 +124,8 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
     private LocationDAO mLocationDAO;
     private static final String HEADLESS_PREFS = "com.marianhello.bgloc.headless";
     private static final String HEADLESS_TASK_RUNNER_KEY = "taskRunnerClass";
+    static final String EXTRA_PROVIDER_COMMAND = "provider_command";
+    static final String EXTRA_PROVIDER_ARGUMENT = "provider_argument";
 
     private PostLocationTask mPostLocationTask;
     private String mHeadlessTaskRunnerClass;
@@ -363,6 +365,14 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
                     break;
                 case CommandId.STOP_HEADLESS_TASK:
                     stopHeadlessTask();
+                    break;
+                case CommandId.PROVIDER_COMMAND:
+                    if (arg instanceof Bundle) {
+                        Bundle providerArgs = (Bundle) arg;
+                        executeProviderCommand(
+                                providerArgs.getInt(EXTRA_PROVIDER_COMMAND, -1),
+                                providerArgs.getInt(EXTRA_PROVIDER_ARGUMENT, 0));
+                    }
                     break;
             }
         } catch (Exception e) {

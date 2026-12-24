@@ -4,6 +4,7 @@ import android.app.BackgroundServiceStartNotAllowedException;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import android.os.Bundle;
 
 import com.marianhello.bgloc.BackgroundGeolocationFacade;
 import com.marianhello.bgloc.Config;
@@ -69,7 +70,15 @@ public class LocationServiceProxy implements LocationService, LocationServiceInf
 
     @Override
     public void executeProviderCommand(int command, int arg) {
-        // TODO
+        if (!isStarted()) { return; }
+
+        Bundle args = new Bundle();
+        args.putInt(LocationServiceImpl.EXTRA_PROVIDER_COMMAND, command);
+        args.putInt(LocationServiceImpl.EXTRA_PROVIDER_ARGUMENT, arg);
+        Intent intent = mIntentBuilder
+                .setCommand(CommandId.PROVIDER_COMMAND, args)
+                .build();
+        executeIntentCommand(intent, false);
     }
 
     @Override

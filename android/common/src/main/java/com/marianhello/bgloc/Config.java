@@ -40,6 +40,15 @@ public class Config implements Parcelable
     // NULL string config option to distinguish between java null
     public static final String NullString = new String();
 
+    /**
+     * Empty strings and {@link #NullString} represent an explicitly cleared
+     * string option. Do not rely on reference identity: values loaded from
+     * SQLite or Parcel are new String instances.
+     */
+    public static boolean isNullString(String value) {
+        return value == null || value == NullString || value.isEmpty();
+    }
+
     private Float stationaryRadius;
     private Integer distanceFilter;
     private Integer desiredAccuracy;
@@ -102,32 +111,37 @@ public class Config implements Parcelable
     }
 
     private Config(Parcel in) {
-        setStationaryRadius(in.readFloat());
-        setDistanceFilter(in.readInt());
-        setDesiredAccuracy(in.readInt());
-        setDebugging((Boolean) in.readValue(null));
+        Float stationaryRadiusValue = (Float) in.readValue(Float.class.getClassLoader());
+        if (stationaryRadiusValue != null) {
+            setStationaryRadius(stationaryRadiusValue);
+        }
+        setDistanceFilter((Integer) in.readValue(Integer.class.getClassLoader()));
+        setDesiredAccuracy((Integer) in.readValue(Integer.class.getClassLoader()));
+        setDebugging((Boolean) in.readValue(Boolean.class.getClassLoader()));
         setNotificationTitle(in.readString());
         setNotificationText(in.readString());
         setLargeNotificationIcon(in.readString());
         setSmallNotificationIcon(in.readString());
         setNotificationIconColor(in.readString());
-        setStopOnTerminate((Boolean) in.readValue(null));
-        setStartOnBoot((Boolean) in.readValue(null));
-        setStartForeground((Boolean) in.readValue(null));
-        setNotificationsEnabled((Boolean) in.readValue(null));
-        setLocationProvider(in.readInt());
-        setInterval(in.readInt());
-        setFastestInterval(in.readInt());
-        setActivitiesInterval(in.readInt());
-        setStopOnStillActivity((Boolean) in.readValue(null));
+        setStopOnTerminate((Boolean) in.readValue(Boolean.class.getClassLoader()));
+        setStartOnBoot((Boolean) in.readValue(Boolean.class.getClassLoader()));
+        setStartForeground((Boolean) in.readValue(Boolean.class.getClassLoader()));
+        setNotificationsEnabled((Boolean) in.readValue(Boolean.class.getClassLoader()));
+        setLocationProvider((Integer) in.readValue(Integer.class.getClassLoader()));
+        setInterval((Integer) in.readValue(Integer.class.getClassLoader()));
+        setFastestInterval((Integer) in.readValue(Integer.class.getClassLoader()));
+        setActivitiesInterval((Integer) in.readValue(Integer.class.getClassLoader()));
+        setStopOnStillActivity((Boolean) in.readValue(Boolean.class.getClassLoader()));
         setUrl(in.readString());
         setSyncUrl(in.readString());
-        setSyncThreshold(in.readInt());
-        setMaxLocations(in.readInt());
-        Bundle bundle = in.readBundle();
-        setHttpHeaders((HashMap<String, String>) bundle.getSerializable("httpHeaders"));
-        setTemplate((LocationTemplate) bundle.getSerializable(AbstractLocationTemplate.BUNDLE_KEY));
-        setIsStarted((Boolean) in.readValue(null));
+        setSyncThreshold((Integer) in.readValue(Integer.class.getClassLoader()));
+        setMaxLocations((Integer) in.readValue(Integer.class.getClassLoader()));
+        Bundle bundle = in.readBundle(Config.class.getClassLoader());
+        if (bundle != null) {
+            setHttpHeaders((HashMap<String, String>) bundle.getSerializable("httpHeaders"));
+            setTemplate((LocationTemplate) bundle.getSerializable(AbstractLocationTemplate.BUNDLE_KEY));
+        }
+        setIsStarted((Boolean) in.readValue(Boolean.class.getClassLoader()));
     }
 
     public static Config getDefault() {
@@ -168,9 +182,9 @@ public class Config implements Parcelable
 
     // write your object's data to the passed-in Parcel
     public void writeToParcel(Parcel out, int flags) {
-        out.writeFloat(getStationaryRadius());
-        out.writeInt(getDistanceFilter());
-        out.writeInt(getDesiredAccuracy());
+        out.writeValue(getStationaryRadius());
+        out.writeValue(getDistanceFilter());
+        out.writeValue(getDesiredAccuracy());
         out.writeValue(isDebugging());
         out.writeString(getNotificationTitle());
         out.writeString(getNotificationText());
@@ -181,18 +195,19 @@ public class Config implements Parcelable
         out.writeValue(getStartOnBoot());
         out.writeValue(getStartForeground());
         out.writeValue(getNotificationsEnabled());
-        out.writeInt(getLocationProvider());
-        out.writeInt(getInterval());
-        out.writeInt(getFastestInterval());
-        out.writeInt(getActivitiesInterval());
+        out.writeValue(getLocationProvider());
+        out.writeValue(getInterval());
+        out.writeValue(getFastestInterval());
+        out.writeValue(getActivitiesInterval());
         out.writeValue(getStopOnStillActivity());
         out.writeString(getUrl());
         out.writeString(getSyncUrl());
-        out.writeInt(getSyncThreshold());
-        out.writeInt(getMaxLocations());
+        out.writeValue(getSyncThreshold());
+        out.writeValue(getMaxLocations());
         Bundle bundle = new Bundle();
         bundle.putSerializable("httpHeaders", getHttpHeaders());
-        bundle.putSerializable(AbstractLocationTemplate.BUNDLE_KEY, (AbstractLocationTemplate) getTemplate());
+        bundle.putSerializable(AbstractLocationTemplate.BUNDLE_KEY,
+                hasTemplate() ? (AbstractLocationTemplate) getTemplate() : null);
         out.writeBundle(bundle);
         out.writeValue(getIsStarted());
     }
@@ -261,7 +276,7 @@ public class Config implements Parcelable
     }
 
     public boolean hasNotificationIconColor() {
-        return notificationIconColor != null && !notificationIconColor.isEmpty();
+        return notificationIconColor != null;
     }
 
     public String getNotificationIconColor() {
@@ -297,7 +312,7 @@ public class Config implements Parcelable
     }
 
     public boolean hasLargeNotificationIcon() {
-        return notificationIconLarge != null && !notificationIconLarge.isEmpty();
+        return notificationIconLarge != null;
     }
 
     public String getLargeNotificationIcon () {
@@ -309,7 +324,7 @@ public class Config implements Parcelable
     }
 
     public boolean hasSmallNotificationIcon() {
-        return notificationIconSmall != null && !notificationIconSmall.isEmpty();
+        return notificationIconSmall != null;
     }
 
     public String getSmallNotificationIcon () {
@@ -669,8 +684,12 @@ public class Config implements Parcelable
 
     public static Config fromByteArray (byte[] byteArray) {
         Parcel parcel = Parcel.obtain();
-        parcel.unmarshall(byteArray, 0, byteArray.length);
-        parcel.setDataPosition(0);
-        return Config.CREATOR.createFromParcel(parcel);
+        try {
+            parcel.unmarshall(byteArray, 0, byteArray.length);
+            parcel.setDataPosition(0);
+            return Config.CREATOR.createFromParcel(parcel);
+        } finally {
+            parcel.recycle();
+        }
     }
 }
