@@ -73,6 +73,25 @@ public class LocationWorkerTest {
         assertEquals(ListenableWorker.Result.retry(), worker(begin()).startWork().get(5, TimeUnit.SECONDS));
     }
 
+    @Test public void runningServiceSkipsParallelWorkerLocation() throws Exception {
+        String generation = begin();
+        LocationManager manager = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
+        ShadowLocationManager shadow = Shadow.extract(manager);
+        shadow.setProviderEnabled(LocationManager.GPS_PROVIDER, false);
+        shadow.setProviderEnabled(LocationManager.NETWORK_PROVIDER, false);
+
+        java.lang.reflect.Field running = LocationServiceImpl.class.getDeclaredField("sIsRunning");
+        running.setAccessible(true);
+        Object previous = running.get(null);
+        running.setBoolean(null, true);
+        try {
+            assertEquals(ListenableWorker.Result.success(),
+                    worker(generation).startWork().get(5, TimeUnit.SECONDS));
+        } finally {
+            running.set(null, previous);
+        }
+    }
+
     @Test public void enabledProviderTimesOutOnOldAndNewAndroid() throws Exception {
         LocationManager manager = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
         ShadowLocationManager shadow = Shadow.extract(manager);

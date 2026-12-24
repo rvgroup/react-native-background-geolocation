@@ -137,6 +137,10 @@ public class DistanceFilterLocationProvider extends AbstractLocationProvider imp
         try {
             locationManager.removeUpdates(this);
             locationManager.removeProximityAlert(stationaryRegionPI);
+            if (alarmManager != null) {
+                alarmManager.cancel(stationaryAlarmPI);
+                alarmManager.cancel(stationaryLocationPollingPI);
+            }
         } catch (SecurityException e) {
             //noop
         } finally {
@@ -237,16 +241,17 @@ public class DistanceFilterLocationProvider extends AbstractLocationProvider imp
      * 1000:  least aggressive, least accurate, best for battery.
      */
     private Integer translateDesiredAccuracy(Integer accuracy) {
-        if (accuracy >= 1000) {
+        int value = accuracy != null ? accuracy : 100;
+        if (value >= 1000) {
             return Criteria.ACCURACY_LOW;
         }
-        if (accuracy >= 100) {
+        if (value >= 100) {
             return Criteria.ACCURACY_MEDIUM;
         }
-        if (accuracy >= 10) {
+        if (value >= 10) {
             return Criteria.ACCURACY_HIGH;
         }
-        if (accuracy >= 0) {
+        if (value >= 0) {
             return Criteria.ACCURACY_HIGH;
         }
 
@@ -468,7 +473,8 @@ public class DistanceFilterLocationProvider extends AbstractLocationProvider imp
         @Override
         public void onReceive(Context context, Intent intent) {
             String key = LocationManager.KEY_LOCATION_CHANGED;
-            Location location = (Location)intent.getExtras().get(key);
+            Bundle extras = intent != null ? intent.getExtras() : null;
+            Location location = extras != null ? (Location) extras.get(key) : null;
             if (location != null) {
                 logger.debug("Single location update: " + location.toString());
                 onPollStationaryLocation(location);

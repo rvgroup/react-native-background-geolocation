@@ -34,6 +34,13 @@ public class LocationServiceProxy implements LocationService, LocationServiceInf
 
     @Override
     public void registerHeadlessTask(String taskRunnerClass) {
+        // Persist the runner even when tracking is stopped so a later
+        // START_STICKY restart or boot start can restore it. Do not start the
+        // service just to store a preference: that would leave a started
+        // service without a configured location provider.
+        LocationServiceImpl.persistHeadlessTaskRunner(mContext, taskRunnerClass);
+        if (!isStarted()) { return; }
+
         Intent intent = mIntentBuilder
                 .setCommand(CommandId.REGISTER_HEADLESS_TASK, taskRunnerClass)
                 .build();

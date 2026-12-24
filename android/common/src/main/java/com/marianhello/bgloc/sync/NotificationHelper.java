@@ -73,16 +73,27 @@ public class NotificationHelper {
                     .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE);
 
             if (smallIcon != null && !smallIcon.isEmpty()) {
-                builder.setSmallIcon(mResolver.getDrawable(smallIcon));
+                int smallIconRes = mResolver.getDrawable(smallIcon);
+                if (smallIconRes != 0) {
+                    builder.setSmallIcon(smallIconRes);
+                } else {
+                    logger.warn("Small notification icon not found: {}", smallIcon);
+                    builder.setSmallIcon(android.R.drawable.ic_menu_mylocation);
+                }
             } else {
                 builder.setSmallIcon(android.R.drawable.ic_menu_mylocation);
             }
 
             if (largeIcon != null && !largeIcon.isEmpty()) {
-                Bitmap bitmap = BitmapFactory.decodeResource(
-                        appContext.getResources(), mResolver.getDrawable(largeIcon));
-                if (bitmap != null) {
-                    builder.setLargeIcon(bitmap);
+                int largeIconRes = mResolver.getDrawable(largeIcon);
+                if (largeIconRes != 0) {
+                    Bitmap bitmap = BitmapFactory.decodeResource(
+                            appContext.getResources(), largeIconRes);
+                    if (bitmap != null) {
+                        builder.setLargeIcon(bitmap);
+                    }
+                } else {
+                    logger.warn("Large notification icon not found: {}", largeIcon);
                 }
             }
 

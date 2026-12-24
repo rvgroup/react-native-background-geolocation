@@ -81,8 +81,14 @@ public class PostLocationTask {
             return;
         }
 
-        long locationId = mLocationDAO.persistLocation(location);
+        Integer maxLocations = mConfig.getMaxLocations();
+        long locationId = maxLocations != null
+                ? mLocationDAO.persistLocation(location, maxLocations)
+                : mLocationDAO.persistLocation(location);
         location.setLocationId(locationId);
+        if (locationId < 0) {
+            logger.warn("Location was not stored (maxLocations={}). Continuing without persistence.", maxLocations);
+        }
 
         try {
             mExecutor.execute(new Runnable() {

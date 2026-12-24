@@ -240,7 +240,7 @@ RCT_EXPORT_METHOD(getStationaryLocation:(RCTResponseSenderBlock)success failure:
         if (stationaryLocation) {
             success(@[[stationaryLocation toDictionary]]);
         } else {
-            success(@[@(NO)]);
+            success(@[[NSNull null]]);
         }
     });
 }
@@ -323,7 +323,9 @@ RCT_EXPORT_METHOD(forceSync:(RCTResponseSenderBlock)success failure:(RCTResponse
     if (errorMessage == nil) {
         errorMessage = [[userInfo objectForKey:NSUnderlyingErrorKey] localizedDescription];
     }
-    return @{ @"code": [NSNumber numberWithInteger:code], @"message":message, @"cause":errorMessage};
+    return @{ @"code": [NSNumber numberWithInteger:code],
+              @"message": (message ?: @"Unknown error"),
+              @"cause": (errorMessage ?: @"Unknown error") };
 }
 
 - (NSDictionary*) errorToDictionary:(NSError*)error
@@ -333,7 +335,9 @@ RCT_EXPORT_METHOD(forceSync:(RCTResponseSenderBlock)success failure:(RCTResponse
     if (errorMessage == nil) {
         errorMessage = [[userInfo objectForKey:NSUnderlyingErrorKey] localizedDescription];
     }
-    return @{ @"code": [NSNumber numberWithInteger:error.code], @"message":errorMessage};
+    NSInteger code = error ? error.code : 0;
+    return @{ @"code": [NSNumber numberWithInteger:code],
+              @"message": (errorMessage ?: @"Unknown error") };
 }
 
 -(void) sendError:(NSError*)error

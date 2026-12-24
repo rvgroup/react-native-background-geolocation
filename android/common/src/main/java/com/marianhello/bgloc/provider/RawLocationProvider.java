@@ -125,16 +125,17 @@ public class RawLocationProvider extends AbstractLocationProvider implements Loc
      * 1000:  least aggressive, least accurate, best for battery.
      */
     private Integer translateDesiredAccuracy(Integer accuracy) {
-        if (accuracy >= 1000) {
+        int value = accuracy != null ? accuracy : 100;
+        if (value >= 1000) {
             return Criteria.ACCURACY_LOW;
         }
-        if (accuracy >= 100) {
+        if (value >= 100) {
             return Criteria.ACCURACY_MEDIUM;
         }
-        if (accuracy >= 10) {
+        if (value >= 10) {
             return Criteria.ACCURACY_HIGH;
         }
-        if (accuracy >= 0) {
+        if (value >= 0) {
             return Criteria.ACCURACY_HIGH;
         }
 

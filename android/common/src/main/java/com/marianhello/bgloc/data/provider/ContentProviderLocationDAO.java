@@ -1,6 +1,5 @@
 package com.marianhello.bgloc.data.provider;
 
-import android.content.ContentProviderOperation;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
@@ -274,12 +273,22 @@ public class ContentProviderLocationDAO implements LocationDAO {
     @Override
     public long persistLocation(BackgroundLocation location) {
         Uri locationUri = mResolver.insert(mContentUri, location.toContentValues());
-        return Integer.valueOf(locationUri.getLastPathSegment());
+        if (locationUri == null) {
+            logger.error("Unable to persist location: insert returned null");
+            return -1;
+        }
+        try {
+            String segment = locationUri.getLastPathSegment();
+            return segment != null ? Long.parseLong(segment) : -1;
+        } catch (NumberFormatException ex) {
+            logger.error("Unable to parse persisted location id: {}", locationUri);
+            return -1;
+        }
     }
 
     @Override
     public long persistLocation(BackgroundLocation location, int maxRows) {
-        if (maxRows == 0) {
+        if (maxRows <= 0) {
             return -1;
         }
 
@@ -289,41 +298,46 @@ public class ContentProviderLocationDAO implements LocationDAO {
             return persistLocation(location);
         }
 
-        ArrayList<ContentProviderOperation> operations = new ArrayList<ContentProviderOperation>();
-
-        // TODO: move this logic as separate action somewhere else
-        // TODO: add db vaccum
+        // Trim excess rows first, then overwrite the oldest remaining row so
+        // that the maximum count is respected and ids continue to be recycled.
         if (rowCount > maxRows) {
-            // delete some locations to reduce their count to maxRows
             String selection = new StringBuilder()
                     .append(LocationEntry._ID)
                     .append(" IN (SELECT ").append(LocationEntry._ID)
                     .append(" FROM ").append(LocationEntry.TABLE_NAME)
                     .append(" ORDER BY ").append(LocationEntry.COLUMN_NAME_TIME)
+                    .append(", ").append(LocationEntry._ID)
                     .append(" LIMIT ?)")
                     .toString();
 
-            operations.add(
-                    ContentProviderOperation.newDelete(mContentUri)
-                    .withSelection(selection, new String[] {(String.valueOf(rowCount - maxRows))})
-                    .build()
-            );
+            mResolver.delete(
+                    mContentUri,
+                    selection,
+                    new String[] { String.valueOf(rowCount - maxRows) });
         }
 
-        operations.add(
-                ContentProviderOperation.newUpdate(getOldestLocationUri())
-                    .withValues(location.toContentValues())
-                    .build()
-        );
+        Uri oldestLocationUri = getOldestLocationUri();
+        if (oldestLocationUri == null) {
+            return persistLocation(location);
+        }
 
-        try {
-            mResolver.applyBatch(mAuthority, operations);
-        } catch (Exception e) {
-            logger.error("Error persisting location (maxRows: {}): {}", maxRows, e.getMessage());
+        int updated = mResolver.update(
+                oldestLocationUri,
+                location.toContentValues(),
+                null,
+                null);
+        if (updated <= 0) {
+            logger.error("Error persisting location (maxRows: {}): no row updated", maxRows);
             return -1;
         }
 
-        return 0;
+        try {
+            String segment = oldestLocationUri.getLastPathSegment();
+            return segment != null ? Long.parseLong(segment) : -1;
+        } catch (NumberFormatException ex) {
+            logger.error("Unable to parse reused location id: {}", oldestLocationUri);
+            return -1;
+        }
     }
 
     @Override
@@ -347,6 +361,9 @@ public class ContentProviderLocationDAO implements LocationDAO {
 
     @Override
     public void updateLocationForSync(long locationId) {
+        if (locationId < 0) {
+            return;
+        }
         ContentValues values = new ContentValues();
         values.put(LocationEntry.COLUMN_NAME_STATUS, BackgroundLocation.SYNC_PENDING);
 
@@ -358,12 +375,18 @@ public class ContentProviderLocationDAO implements LocationDAO {
 
     @Override
     public void deleteLocationById(long locationId) {
+        if (locationId < 0) {
+            return;
+        }
         mResolver.delete(LocationContentProvider.buildUriWithId(mAuthority, locationId), null, null);
     }
 
     @Override
     public BackgroundLocation deleteFirstUnpostedLocation() {
         BackgroundLocation location = getFirstUnpostedLocation();
+        if (location == null) {
+            return null;
+        }
         deleteLocationById(location.getLocationId());
 
         return location;

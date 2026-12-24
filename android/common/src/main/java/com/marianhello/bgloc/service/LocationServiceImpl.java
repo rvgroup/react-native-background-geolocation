@@ -132,6 +132,7 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
     private long mServiceId = -1;
     private static boolean sIsRunning = false;
     private boolean mIsInForeground = false;
+    private volatile long mConfigGeneration = 0;
 
     private static LocationTransform sLocationTransform;
     private static LocationProviderFactory sLocationProviderFactory;
@@ -182,9 +183,7 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
         logger = LoggerManager.getLogger(LocationServiceImpl.class);
         logger.info("Creating LocationServiceImpl");
 
-        mHeadlessTaskRunnerClass =
-                getSharedPreferences(HEADLESS_PREFS, MODE_PRIVATE)
-                        .getString(HEADLESS_TASK_RUNNER_KEY, null);
+        mHeadlessTaskRunnerClass = getPersistedHeadlessTaskRunner(this);
 
         mServiceId = System.currentTimeMillis();
 
@@ -252,8 +251,15 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
 
         // workaround for issue #276
         if (mProvider != null) {
-            mProvider.onDestroy();
+            try {
+                mProvider.onDestroy();
+            } catch (Exception ex) {
+                logger.error("Location provider destroy failed: {}", ex.getMessage(), ex);
+            }
+            mProvider = null;
         }
+        mIsInForeground = false;
+        sIsRunning = false;
 
         if (mHandlerThread != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR2) {
@@ -277,7 +283,6 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
 
         unregisterReceiver(connectivityChangeReceiver);
 
-        sIsRunning = false;
         super.onDestroy();
     }
 
@@ -382,15 +387,34 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
         mPostLocationTask.setConfig(mConfig);
         mPostLocationTask.clearQueue();
 
+        String persistedHeadlessRunner = getPersistedHeadlessTaskRunner(this);
+        if (persistedHeadlessRunner != null) {
+            mHeadlessTaskRunnerClass = persistedHeadlessRunner;
+        }
+
+        // A service instance may have been stopped and restarted before
+        // onDestroy() ran. Tear down the previous provider so its receivers,
+        // alarms and tone generator are not leaked.
+        if (mProvider != null) {
+            try {
+                mProvider.onDestroy();
+            } catch (Exception ex) {
+                logger.error("Previous location provider destroy failed: {}", ex.getMessage(), ex);
+            }
+            mProvider = null;
+        }
+
         LocationProviderFactory spf = sLocationProviderFactory != null
                 ? sLocationProviderFactory : new LocationProviderFactory(this);
-        mProvider = spf.getInstance(mConfig.getLocationProvider());
-        mProvider.setDelegate(this);
-        mProvider.onCreate();
-        mProvider.onConfigure(mConfig);
+        LocationProvider provider = spf.getInstance(mConfig.getLocationProvider());
+        provider.setDelegate(this);
+        provider.onCreate();
+        provider.onConfigure(mConfig);
 
+        mProvider = provider;
+        mIsInForeground = false;
         sIsRunning = true;
-        mProvider.onStart();
+        provider.onStart();
         if (mConfig.getStartForeground()) {
             startForeground();
         }
@@ -410,11 +434,21 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
     @Override
     public synchronized void stop() {
         if (!sIsRunning) {
+            // The service can be alive without an active provider (for
+            // example after a failed start). Still tear it down so it does
+            // not stay started as START_STICKY.
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            mIsInForeground = false;
+            stopSelf();
             return;
         }
 
         if (mProvider != null) {
-            mProvider.onStop();
+            try {
+                mProvider.onStop();
+            } catch (Exception ex) {
+                logger.error("Location provider stop failed: {}", ex.getMessage(), ex);
+            }
         }
 
         // The service can also be stopped from the foreground notification
@@ -430,10 +464,11 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
         }
 
         stopForeground(STOP_FOREGROUND_REMOVE);
+        mIsInForeground = false;
+        sIsRunning = false;
         stopSelf();
 
         broadcastMessage(MSG_ON_SERVICE_STOPPED);
-        sIsRunning = false;
     }
 
     @Override
@@ -512,14 +547,20 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
             return;
         }
 
-        final Config currentConfig = mConfig;
-        mConfig = config;
+        final Config previousConfig = mConfig;
+        final Config newConfig = config;
+        mConfig = newConfig;
+        final long generation = ++mConfigGeneration;
 
-        mPostLocationTask.setConfig(mConfig);
+        mPostLocationTask.setConfig(newConfig);
 
         new Handler(Looper.getMainLooper()).post(new Runnable() {
             @Override
             public void run() {
+                if (generation != mConfigGeneration) {
+                    // A newer configuration has already been queued.
+                    return;
+                }
                 if (!sIsRunning) {
                     // Service is not started (or has already stopped). The
                     // configuration is stored in mConfig and will be applied
@@ -527,46 +568,67 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
                     return;
                 }
 
-                if (currentConfig.getStartForeground() == true && mConfig.getStartForeground() == false) {
-                    stopForeground(STOP_FOREGROUND_REMOVE);
-                }
+                try {
+                    boolean wasForeground = Boolean.TRUE.equals(previousConfig.getStartForeground());
+                    boolean isForeground = Boolean.TRUE.equals(newConfig.getStartForeground());
 
-                if (mConfig.getStartForeground() == true) {
-                    if (currentConfig.getStartForeground() == false) {
-                        // was not running in foreground, so start in foreground
-                        startForeground();
+                    if (wasForeground && !isForeground) {
+                        stopForeground();
+                    }
+
+                    if (isForeground) {
+                        if (!wasForeground) {
+                            // was not running in foreground, so start in foreground
+                            startForeground();
+                        } else {
+                            // was running in foreground, so just update existing notification
+                            Notification notification = new NotificationHelper.NotificationFactory(LocationServiceImpl.this).getNotification(
+                                    newConfig.getNotificationTitle(),
+                                    newConfig.getNotificationText(),
+                                    newConfig.getLargeNotificationIcon(),
+                                    newConfig.getSmallNotificationIcon(),
+                                    newConfig.getNotificationIconColor());
+
+                            NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                            notificationManager.notify(NOTIFICATION_ID, notification);
+                        }
+                    }
+
+                    if (mProvider == null) {
+                        logger.warn("Location provider is not initialized; creating provider for current configuration");
+                        LocationProvider provider = new LocationProviderFactory(LocationServiceImpl.this)
+                                .getInstance(newConfig.getLocationProvider());
+                        provider.setDelegate(LocationServiceImpl.this);
+                        provider.onCreate();
+                        provider.onConfigure(newConfig);
+                        mProvider = provider;
+                        provider.onStart();
+                        return;
+                    }
+
+                    if (!Objects.equals(previousConfig.getLocationProvider(), newConfig.getLocationProvider())) {
+                        boolean shouldStart = mProvider.isStarted();
+                        LocationProvider oldProvider = mProvider;
+                        mProvider = null;
+                        try {
+                            oldProvider.onDestroy();
+                        } catch (Exception ex) {
+                            logger.error("Previous location provider destroy failed: {}", ex.getMessage(), ex);
+                        }
+                        LocationProvider provider = new LocationProviderFactory(LocationServiceImpl.this)
+                                .getInstance(newConfig.getLocationProvider());
+                        provider.setDelegate(LocationServiceImpl.this);
+                        provider.onCreate();
+                        provider.onConfigure(newConfig);
+                        mProvider = provider;
+                        if (shouldStart) {
+                            provider.onStart();
+                        }
                     } else {
-                        // was running in foreground, so just update existing notification
-                        Notification notification = new NotificationHelper.NotificationFactory(LocationServiceImpl.this).getNotification(
-                                mConfig.getNotificationTitle(),
-                                mConfig.getNotificationText(),
-                                mConfig.getLargeNotificationIcon(),
-                                mConfig.getSmallNotificationIcon(),
-                                mConfig.getNotificationIconColor());
-
-                        NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                        notificationManager.notify(NOTIFICATION_ID, notification);
+                        mProvider.onConfigure(newConfig);
                     }
-                }
-
-                if (mProvider == null) {
-                    logger.warn("Location provider is not initialized; configuration will be applied on next start");
-                    return;
-                }
-
-                if (!Objects.equals(currentConfig.getLocationProvider(), mConfig.getLocationProvider())) {
-                    boolean shouldStart = mProvider.isStarted();
-                    mProvider.onDestroy();
-                    LocationProviderFactory spf = new LocationProviderFactory(LocationServiceImpl.this);
-                    mProvider = spf.getInstance(mConfig.getLocationProvider());
-                    mProvider.setDelegate(LocationServiceImpl.this);
-                    mProvider.onCreate();
-                    mProvider.onConfigure(mConfig);
-                    if (shouldStart) {
-                        mProvider.onStart();
-                    }
-                } else {
-                    mProvider.onConfigure(mConfig);
+                } catch (Exception ex) {
+                    logger.error("Applying configuration failed: {}", ex.getMessage(), ex);
                 }
             }
         });
@@ -576,10 +638,25 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
     public synchronized void registerHeadlessTask(String taskRunnerClass) {
         logger.debug("Registering headless task");
         mHeadlessTaskRunnerClass = taskRunnerClass;
-        getSharedPreferences(HEADLESS_PREFS, MODE_PRIVATE)
-                .edit()
-                .putString(HEADLESS_TASK_RUNNER_KEY, taskRunnerClass)
-                .apply();
+        persistHeadlessTaskRunner(this, taskRunnerClass);
+    }
+
+    static String getPersistedHeadlessTaskRunner(Context context) {
+        return context.getApplicationContext()
+                .getSharedPreferences(HEADLESS_PREFS, Context.MODE_PRIVATE)
+                .getString(HEADLESS_TASK_RUNNER_KEY, null);
+    }
+
+    static void persistHeadlessTaskRunner(Context context, String taskRunnerClass) {
+        android.content.SharedPreferences.Editor editor = context.getApplicationContext()
+                .getSharedPreferences(HEADLESS_PREFS, Context.MODE_PRIVATE)
+                .edit();
+        if (taskRunnerClass == null) {
+            editor.remove(HEADLESS_TASK_RUNNER_KEY);
+        } else {
+            editor.putString(HEADLESS_TASK_RUNNER_KEY, taskRunnerClass);
+        }
+        editor.apply();
     }
 
     @Override

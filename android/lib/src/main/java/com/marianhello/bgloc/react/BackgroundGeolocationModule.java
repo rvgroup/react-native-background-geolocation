@@ -243,7 +243,12 @@ public class BackgroundGeolocationModule extends ReactContextBaseJavaModule impl
 
     @ReactMethod
     public void switchMode(Integer mode, Callback success, Callback error) {
-        facade.switchMode(mode);
+        try {
+            facade.switchMode(mode != null ? mode : 0);
+            invokeCallback(success, true);
+        } catch (Exception ex) {
+            invokeCallback(error, ErrorMap.from(ex.getMessage(), ex, PluginException.SERVICE_ERROR));
+        }
     }
 
     @ReactMethod
@@ -282,7 +287,7 @@ public class BackgroundGeolocationModule extends ReactContextBaseJavaModule impl
         if (stationaryLocation != null) {
             invokeCallback(success, LocationMapper.toWriteableMap(stationaryLocation));
         } else {
-            invokeCallback(success);
+            invokeCallback(success, (Object) null);
         }
     }
 

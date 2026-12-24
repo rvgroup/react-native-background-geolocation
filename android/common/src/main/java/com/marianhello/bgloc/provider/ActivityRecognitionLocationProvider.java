@@ -50,6 +50,7 @@ public class ActivityRecognitionLocationProvider extends AbstractLocationProvide
     private boolean isStarted = false;
     private boolean isTracking = false;
     private boolean isWatchingActivity = false;
+    private int activityUpdatesGeneration = 0;
     private boolean activityPermissionWarned = false;
 
     private DetectedActivity lastActivity = new DetectedActivity(DetectedActivity.UNKNOWN, 100);
@@ -233,14 +234,23 @@ public class ActivityRecognitionLocationProvider extends AbstractLocationProvide
         long interval = mConfig.getActivitiesInterval() != null
                 ? mConfig.getActivitiesInterval() : 10000L;
 
+        final int generation = ++activityUpdatesGeneration;
+        // Track the requested state synchronously. Waiting for the async
+        // success callback caused startActivityUpdates() during a quick
+        // stop/start reconfiguration to be ignored while isWatchingActivity
+        // was still true.
+        isWatchingActivity = true;
         activityRecognitionClient
                 .requestActivityUpdates(interval, detectedActivitiesPI)
                 .addOnSuccessListener(unused -> {
-                    isWatchingActivity = true;
                     logger.debug("Activity updates requested, interval={}", interval);
                 })
-                .addOnFailureListener(error ->
-                        logger.error("Activity updates failed: {}", error.getMessage()));
+                .addOnFailureListener(error -> {
+                    if (generation == activityUpdatesGeneration) {
+                        isWatchingActivity = false;
+                    }
+                    logger.error("Activity updates failed: {}", error.getMessage());
+                });
     }
 
     private void stopActivityUpdates() {
@@ -248,9 +258,12 @@ public class ActivityRecognitionLocationProvider extends AbstractLocationProvide
             return;
         }
 
+        isWatchingActivity = false;
+        activityUpdatesGeneration++;
         activityRecognitionClient
                 .removeActivityUpdates(detectedActivitiesPI)
-                .addOnCompleteListener(task -> isWatchingActivity = false);
+                .addOnFailureListener(error ->
+                        logger.error("Removing activity updates failed: {}", error.getMessage()));
     }
 
     private boolean hasActivityRecognitionPermission() {

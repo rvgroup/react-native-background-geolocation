@@ -44,6 +44,15 @@ public class LocationWorker extends ListenableWorker {
                 return TAG;
             }
 
+            // The foreground/background service is already delivering
+            // locations. Avoid running a parallel GPS request from WorkManager
+            // while it is healthy, but keep the watchdog chain alive so work
+            // resumes if the service dies.
+            if (LocationServiceImpl.isRunning()) {
+                finish(completer, Result.success(), generation, null, true);
+                return TAG;
+            }
+
             timeout = () -> finish(completer, Result.retry(), generation, null, false);
             handler.postDelayed(timeout, LOCATION_TIMEOUT_MS);
             try {

@@ -116,21 +116,22 @@ public class MapUtil {
         while (iterator.hasNext()) {
             Map.Entry pair = (Map.Entry)iterator.next();
             Object value = pair.getValue();
+            String key = (String) pair.getKey();
 
-            if (value == null) {
-                writableMap.putNull((String) pair.getKey());
+            if (value == null || value == JSONObject.NULL) {
+                writableMap.putNull(key);
             } else if (value instanceof Boolean) {
-                writableMap.putBoolean((String) pair.getKey(), (Boolean) value);
-            } else if (value instanceof Double) {
-                writableMap.putDouble((String) pair.getKey(), (Double) value);
+                writableMap.putBoolean(key, (Boolean) value);
             } else if (value instanceof Integer) {
-                writableMap.putInt((String) pair.getKey(), (Integer) value);
+                writableMap.putInt(key, (Integer) value);
+            } else if (value instanceof Number) {
+                writableMap.putDouble(key, ((Number) value).doubleValue());
             } else if (value instanceof String) {
-                writableMap.putString((String) pair.getKey(), (String) value);
+                writableMap.putString(key, (String) value);
             } else if (value instanceof Map) {
-                writableMap.putMap((String) pair.getKey(), MapUtil.toWritableMap((Map<String, Object>) value));
-            } else if (value.getClass() != null && value.getClass().isArray()) {
-                writableMap.putArray((String) pair.getKey(), ArrayUtil.toWritableArray((Object[]) value));
+                writableMap.putMap(key, MapUtil.toWritableMap((Map<String, Object>) value));
+            } else if (value.getClass().isArray()) {
+                writableMap.putArray(key, ArrayUtil.toWritableArray((Object[]) value));
             }
         }
 

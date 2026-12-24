@@ -106,25 +106,19 @@ public class ArrayUtil {
         for (int i = 0; i < array.length; i++) {
             Object value = array[i];
 
-            if (value == null) {
+            if (value == null || value == JSONObject.NULL) {
                 writableArray.pushNull();
-            }
-            if (value instanceof Boolean) {
+            } else if (value instanceof Boolean) {
                 writableArray.pushBoolean((Boolean) value);
-            }
-            if (value instanceof Double) {
-                writableArray.pushDouble((Double) value);
-            }
-            if (value instanceof Integer) {
+            } else if (value instanceof Integer) {
                 writableArray.pushInt((Integer) value);
-            }
-            if (value instanceof String) {
+            } else if (value instanceof Number) {
+                writableArray.pushDouble(((Number) value).doubleValue());
+            } else if (value instanceof String) {
                 writableArray.pushString((String) value);
-            }
-            if (value instanceof Map) {
+            } else if (value instanceof Map) {
                 writableArray.pushMap(MapUtil.toWritableMap((Map<String, Object>) value));
-            }
-            if (value.getClass().isArray()) {
+            } else if (value.getClass().isArray()) {
                 writableArray.pushArray(ArrayUtil.toWritableArray((Object[]) value));
             }
         }

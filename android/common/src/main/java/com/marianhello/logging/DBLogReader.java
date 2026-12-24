@@ -102,12 +102,13 @@ public class DBLogReader {
 
     public Collection<LogEntry> getEntries(int limit, int fromLogEntryId, Level minLevel) {
         try {
-            return getDbEntries(limit, fromLogEntryId, minLevel);
+            Collection<LogEntry> entries = getDbEntries(limit, fromLogEntryId, minLevel);
+            return entries != null ? entries : new ArrayList<LogEntry>();
         } catch (SQLException e) {
             e.printStackTrace();
         }
 
-        return null;
+        return new ArrayList<LogEntry>();
     }
 
     private SQLiteDatabase openDatabase() throws SQLException {

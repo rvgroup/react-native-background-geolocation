@@ -41,6 +41,7 @@ import com.marianhello.logging.UncaughtExceptionLogger;
 import org.json.JSONException;
 import org.slf4j.event.Level;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.concurrent.TimeoutException;
@@ -406,7 +407,9 @@ public class BackgroundGeolocationFacade {
 
     public Collection<LogEntry> getLogEntries(int limit, int offset, String minLevel) {
         DBLogReader logReader = new DBLogReader(getContext());
-        return logReader.getEntries(limit, offset, Level.valueOf(minLevel));
+        Level level = minLevel == null ? Level.DEBUG : Level.valueOf(minLevel);
+        Collection<LogEntry> entries = logReader.getEntries(limit, offset, level);
+        return entries != null ? entries : new ArrayList<LogEntry>();
     }
 
     /**

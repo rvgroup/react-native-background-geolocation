@@ -2,6 +2,8 @@ package com.marianhello.bgloc;
 
 import android.os.Build;
 
+import java.nio.charset.StandardCharsets;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -17,7 +19,7 @@ import java.util.Iterator;
 
 import java.net.URL;
 import java.net.HttpURLConnection;
-import java.io.OutputStreamWriter;
+import java.io.OutputStream;
 
 public class HttpPostService {
     public static final int BUFFER_SIZE = 1024;
@@ -67,34 +69,39 @@ public class HttpPostService {
             headers = new HashMap();
         }
 
+        byte[] payload = (body != null ? body : "").getBytes(StandardCharsets.UTF_8);
         HttpURLConnection conn = this.openConnection();
-        conn.setDoOutput(true);
-        conn.setFixedLengthStreamingMode(body.length());
-        conn.setRequestMethod("POST");
-        conn.setRequestProperty("Content-Type", "application/json");
-        Iterator<Map.Entry<String, String>> it = headers.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<String, String> pair = it.next();
-            conn.setRequestProperty(pair.getKey(), pair.getValue());
-        }
-
-        OutputStreamWriter os = null;
         try {
-            os = new OutputStreamWriter(conn.getOutputStream());
-            os.write(body);
-
-        } finally {
-            if (os != null) {
-                os.flush();
-                os.close();
+            conn.setDoOutput(true);
+            conn.setFixedLengthStreamingMode(payload.length);
+            conn.setRequestMethod("POST");
+            conn.setRequestProperty("Content-Type", "application/json");
+            Iterator<Map.Entry<String, String>> it = headers.entrySet().iterator();
+            while (it.hasNext()) {
+                Map.Entry<String, String> pair = it.next();
+                conn.setRequestProperty(pair.getKey(), pair.getValue());
             }
-        }
+            java.io.OutputStream os = null;
+            try {
+                os = conn.getOutputStream();
+                os.write(payload);
+                os.flush();
+            } finally {
+                if (os != null) {
+                    os.close();
+                }
+            }
 
-        return conn.getResponseCode();
+            return conn.getResponseCode();
+        } finally {
+            conn.disconnect();
+        }
     }
 
     public int postJSONFile(File file, Map headers, UploadingProgressListener listener) throws IOException {
-        return postJSONFile(new FileInputStream(file), headers, listener);
+        try (FileInputStream stream = new FileInputStream(file)) {
+            return postJSONFile(stream, headers, listener);
+        }
     }
 
     public int postJSONFile(InputStream stream, Map headers, UploadingProgressListener listener) throws IOException {
@@ -104,51 +111,54 @@ public class HttpPostService {
 
         final long streamSize = stream.available();
         HttpURLConnection conn = this.openConnection();
-
-        conn.setDoInput(false);
-        conn.setDoOutput(true);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-            conn.setFixedLengthStreamingMode(streamSize);
-        } else {
-            conn.setChunkedStreamingMode(0);
-        }
-        conn.setRequestMethod("POST");
-        conn.setRequestProperty("Content-Type", "application/json");
-        Iterator<Map.Entry<String, String>> it = headers.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<String, String> pair = it.next();
-            conn.setRequestProperty(pair.getKey(), pair.getValue());
-        }
-
-        long progress = 0;
-        int bytesRead = -1;
-        byte[] buffer = new byte[BUFFER_SIZE];
-
-        BufferedInputStream is = null;
-        BufferedOutputStream os = null;
         try {
-            is = new BufferedInputStream(stream);
-            os = new BufferedOutputStream(conn.getOutputStream());
-            while ((bytesRead = is.read(buffer)) != -1) {
-                os.write(buffer, 0, bytesRead);
-                os.flush();
-                progress += bytesRead;
-                int percentage = (int) ((progress * 100L) / streamSize);
-                if (listener != null) {
-                    listener.onProgress(percentage);
+            conn.setDoInput(false);
+            conn.setDoOutput(true);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+                conn.setFixedLengthStreamingMode(streamSize);
+            } else {
+                conn.setChunkedStreamingMode(0);
+            }
+            conn.setRequestMethod("POST");
+            conn.setRequestProperty("Content-Type", "application/json");
+            Iterator<Map.Entry<String, String>> it = headers.entrySet().iterator();
+            while (it.hasNext()) {
+                Map.Entry<String, String> pair = it.next();
+                conn.setRequestProperty(pair.getKey(), pair.getValue());
+            }
+
+            long progress = 0;
+            int bytesRead = -1;
+            byte[] buffer = new byte[BUFFER_SIZE];
+
+            BufferedInputStream is = null;
+            BufferedOutputStream os = null;
+            try {
+                is = new BufferedInputStream(stream);
+                os = new BufferedOutputStream(conn.getOutputStream());
+                while ((bytesRead = is.read(buffer)) != -1) {
+                    os.write(buffer, 0, bytesRead);
+                    os.flush();
+                    progress += bytesRead;
+                    int percentage = (int) ((progress * 100L) / streamSize);
+                    if (listener != null) {
+                        listener.onProgress(percentage);
+                    }
+                }
+            } finally {
+                if (os != null) {
+                    os.flush();
+                    os.close();
+                }
+                if (is != null) {
+                    is.close();
                 }
             }
-        } finally {
-            if (os != null) {
-                os.flush();
-                os.close();
-            }
-            if (is != null) {
-                is.close();
-            }
-        }
 
-        return conn.getResponseCode();
+            return conn.getResponseCode();
+        } finally {
+            conn.disconnect();
+        }
     }
 
     public static int postJSON(String url, JSONObject json, Map headers) throws IOException {
