@@ -126,17 +126,20 @@ public class SyncAdapter extends AbstractThreadedSyncAdapter implements HttpPost
         httpHeaders.putAll(config.getHttpHeaders());
         httpHeaders.put("x-batch-id", String.valueOf(batchStartMillis));
 
-        if (uploadLocations(file, url, httpHeaders)) {
-            logger.info("Batch sync successful");
-            batchManager.setBatchCompleted(batchStartMillis);
+        try {
+            if (uploadLocations(file, url, httpHeaders)) {
+                logger.info("Batch sync successful");
+                batchManager.setBatchCompleted(batchStartMillis);
+            } else {
+                logger.warn("Batch sync failed due server error");
+                syncResult.stats.numIoExceptions++;
+            }
+        } finally {
             if (file.delete()) {
                 logger.info("Batch file has been deleted: {}", file.getAbsolutePath());
-            } else {
+            } else if (file.exists()) {
                 logger.warn("Batch file has not been deleted: {}", file.getAbsolutePath());
             }
-        } else {
-            logger.warn("Batch sync failed due server error");
-            syncResult.stats.numIoExceptions++;
         }
     }
 

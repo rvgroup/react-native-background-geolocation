@@ -27,10 +27,13 @@ import java.util.Map;
 public class ConfigMapper {
     public static Config fromMap(ReadableMap options) throws JSONException {
         Config config = new Config();
-        if (options.hasKey("stationaryRadius")) config.setStationaryRadius((float) options.getDouble("stationaryRadius"));
-        if (options.hasKey("distanceFilter")) config.setDistanceFilter(options.getInt("distanceFilter"));
-        if (options.hasKey("desiredAccuracy")) config.setDesiredAccuracy(options.getInt("desiredAccuracy"));
-        if (options.hasKey("debug")) config.setDebugging(options.getBoolean("debug"));
+        if (options == null) {
+            return config;
+        }
+        if (options.hasKey("stationaryRadius") && !options.isNull("stationaryRadius")) config.setStationaryRadius((float) options.getDouble("stationaryRadius"));
+        if (options.hasKey("distanceFilter") && !options.isNull("distanceFilter")) config.setDistanceFilter(options.getInt("distanceFilter"));
+        if (options.hasKey("desiredAccuracy") && !options.isNull("desiredAccuracy")) config.setDesiredAccuracy(options.getInt("desiredAccuracy"));
+        if (options.hasKey("debug") && !options.isNull("debug")) config.setDebugging(options.getBoolean("debug"));
         if (options.hasKey("notificationTitle")) config.setNotificationTitle(
                 !options.isNull("notificationTitle") ? options.getString("notificationTitle") : Config.NullString
         );
@@ -46,32 +49,35 @@ public class ConfigMapper {
         if (options.hasKey("notificationIconColor")) config.setNotificationIconColor(
                 !options.isNull("notificationIconColor") ? options.getString("notificationIconColor") : Config.NullString
         );
-        if (options.hasKey("stopOnTerminate")) config.setStopOnTerminate(options.getBoolean("stopOnTerminate"));
-        if (options.hasKey("startOnBoot")) config.setStartOnBoot(options.getBoolean("startOnBoot"));
-        if (options.hasKey("startForeground")) config.setStartForeground(options.getBoolean("startForeground"));
-        if (options.hasKey("notificationsEnabled")) config.setNotificationsEnabled(options.getBoolean("notificationsEnabled"));
-        if (options.hasKey("locationProvider")) config.setLocationProvider(options.getInt("locationProvider"));
-        if (options.hasKey("interval")) config.setInterval(options.getInt("interval"));
-        if (options.hasKey("fastestInterval")) config.setFastestInterval(options.getInt("fastestInterval"));
-        if (options.hasKey("activitiesInterval")) config.setActivitiesInterval(options.getInt("activitiesInterval"));
-        if (options.hasKey("stopOnStillActivity")) config.setStopOnStillActivity(options.getBoolean("stopOnStillActivity"));
+        if (options.hasKey("stopOnTerminate") && !options.isNull("stopOnTerminate")) config.setStopOnTerminate(options.getBoolean("stopOnTerminate"));
+        if (options.hasKey("startOnBoot") && !options.isNull("startOnBoot")) config.setStartOnBoot(options.getBoolean("startOnBoot"));
+        if (options.hasKey("startForeground") && !options.isNull("startForeground")) config.setStartForeground(options.getBoolean("startForeground"));
+        if (options.hasKey("notificationsEnabled") && !options.isNull("notificationsEnabled")) config.setNotificationsEnabled(options.getBoolean("notificationsEnabled"));
+        if (options.hasKey("locationProvider") && !options.isNull("locationProvider")) config.setLocationProvider(options.getInt("locationProvider"));
+        if (options.hasKey("interval") && !options.isNull("interval")) config.setInterval(options.getInt("interval"));
+        if (options.hasKey("fastestInterval") && !options.isNull("fastestInterval")) config.setFastestInterval(options.getInt("fastestInterval"));
+        if (options.hasKey("activitiesInterval") && !options.isNull("activitiesInterval")) config.setActivitiesInterval(options.getInt("activitiesInterval"));
+        if (options.hasKey("stopOnStillActivity") && !options.isNull("stopOnStillActivity")) config.setStopOnStillActivity(options.getBoolean("stopOnStillActivity"));
         if (options.hasKey("url")) config.setUrl(
                 !options.isNull("url") ? options.getString("url") : Config.NullString
         );
         if (options.hasKey("syncUrl")) config.setSyncUrl(
                 !options.isNull("syncUrl") ? options.getString("syncUrl") : Config.NullString
         );
-        if (options.hasKey("syncThreshold")) config.setSyncThreshold(options.getInt("syncThreshold"));
+        if (options.hasKey("syncThreshold") && !options.isNull("syncThreshold")) config.setSyncThreshold(options.getInt("syncThreshold"));
         if (options.hasKey("httpHeaders")) {
-            HashMap httpHeaders = new HashMap<String, String>();
-            ReadableType type = options.getType("httpHeaders");
-            if (type != ReadableType.Map) {
-                throw new JSONException("httpHeaders must be object");
+            if (options.isNull("httpHeaders")) {
+                config.setHttpHeaders(new JSONObject());
+            } else {
+                ReadableType type = options.getType("httpHeaders");
+                if (type != ReadableType.Map) {
+                    throw new JSONException("httpHeaders must be object");
+                }
+                JSONObject httpHeadersJson = MapUtil.toJSONObject(options.getMap("httpHeaders"));
+                config.setHttpHeaders(httpHeadersJson);
             }
-            JSONObject httpHeadersJson =  MapUtil.toJSONObject(options.getMap("httpHeaders"));
-            config.setHttpHeaders(httpHeadersJson);
         }
-        if (options.hasKey("maxLocations")) config.setMaxLocations(options.getInt("maxLocations"));
+        if (options.hasKey("maxLocations") && !options.isNull("maxLocations")) config.setMaxLocations(options.getInt("maxLocations"));
 
         if (options.hasKey("postTemplate")) {
             if (options.isNull("postTemplate")) {

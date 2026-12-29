@@ -49,6 +49,7 @@ public class ActivityRecognitionLocationProvider extends AbstractLocationProvide
 
     private boolean isStarted = false;
     private boolean isTracking = false;
+    private int trackingGeneration = 0;
     private boolean isWatchingActivity = false;
     private int activityUpdatesGeneration = 0;
     private boolean activityPermissionWarned = false;
@@ -116,6 +117,7 @@ public class ActivityRecognitionLocationProvider extends AbstractLocationProvide
 
         logger.info("Stop recording");
         isStarted = false;
+        lastActivity = new DetectedActivity(DetectedActivity.UNKNOWN, 100);
         detachRecorder();
         stopTracking();
     }
@@ -137,7 +139,8 @@ public class ActivityRecognitionLocationProvider extends AbstractLocationProvide
     public void onLocationChanged(Location location) {
         logger.debug("Location change: {}", location.toString());
 
-        if (lastActivity.getType() == DetectedActivity.STILL) {
+        if (mConfig != null && Boolean.TRUE.equals(mConfig.getStopOnStillActivity())
+                && lastActivity.getType() == DetectedActivity.STILL) {
             handleStationary(location);
             stopTracking();
             return;
@@ -149,7 +152,7 @@ public class ActivityRecognitionLocationProvider extends AbstractLocationProvide
     }
 
     public void startTracking() {
-        if (isTracking || fusedLocationClient == null) {
+        if (isTracking || fusedLocationClient == null || mConfig == null) {
             return;
         }
 
@@ -165,11 +168,18 @@ public class ActivityRecognitionLocationProvider extends AbstractLocationProvide
                 .setMinUpdateDistanceMeters(minUpdateDistance)
                 .build();
 
+        final int generation = ++trackingGeneration;
+        // Mark tracking synchronously so a rapid stopTracking() cancels the
+        // in-flight request instead of leaking active updates.
+        isTracking = true;
         try {
             fusedLocationClient.requestLocationUpdates(
                             locationRequest, locationCallback, Looper.getMainLooper())
                     .addOnSuccessListener(unused -> {
-                        isTracking = true;
+                        if (generation != trackingGeneration) {
+                            fusedLocationClient.removeLocationUpdates(locationCallback);
+                            return;
+                        }
                         logger.debug(
                                 "Start tracking with priority={} fastestInterval={} interval={} activitiesInterval={} stopOnStillActivity={}",
                                 priority,
@@ -179,7 +189,9 @@ public class ActivityRecognitionLocationProvider extends AbstractLocationProvide
                                 mConfig.getStopOnStillActivity());
                     })
                     .addOnFailureListener(error -> {
-                        isTracking = false;
+                        if (generation == trackingGeneration) {
+                            isTracking = false;
+                        }
                         if (error instanceof SecurityException) {
                             handleSecurityException((SecurityException) error);
                         } else {
@@ -187,18 +199,20 @@ public class ActivityRecognitionLocationProvider extends AbstractLocationProvide
                         }
                     });
         } catch (SecurityException e) {
+            isTracking = false;
             logger.error("Security exception: {}", e.getMessage());
             this.handleSecurityException(e);
         }
     }
 
     public void stopTracking() {
+        trackingGeneration++;
         if (!isTracking || fusedLocationClient == null) {
             return;
         }
 
-        fusedLocationClient.removeLocationUpdates(locationCallback);
         isTracking = false;
+        fusedLocationClient.removeLocationUpdates(locationCallback);
     }
 
     private void attachRecorder() {

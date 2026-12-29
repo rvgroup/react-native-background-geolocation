@@ -49,23 +49,29 @@
     //read the counter and increment it
     NSUInteger taskKey;
     @synchronized(self) {
-        
         taskKey = self.taskKeyCounter;
         self.taskKeyCounter++;
-        
     }
-    
+
+    //store the completion block before beginning the task so an immediate expiration handler sees it
+    if (_completion) {
+        @synchronized(self.dictTaskCompletionBlocks) {
+            [self.dictTaskCompletionBlocks setObject:_completion forKey:[NSNumber numberWithUnsignedLong:taskKey]];
+        }
+    }
+
     //tell the OS to start a task that should continue in the background if needed
-    NSUInteger taskId = [[UIApplication sharedApplication] beginBackgroundTaskWithExpirationHandler:^{
+    UIBackgroundTaskIdentifier taskId = [[UIApplication sharedApplication] beginBackgroundTaskWithExpirationHandler:^{
         [self endTaskWithKey:taskKey];
     }];
-    
-    //add this task identifier to the active task dictionary
-    [self.dictTaskIdentifiers setObject:[NSNumber numberWithUnsignedLong:taskId] forKey:[NSNumber numberWithUnsignedLong:taskKey]];
-    
-    //store the completion block (if any)
-    if (_completion) [self.dictTaskCompletionBlocks setObject:_completion forKey:[NSNumber numberWithUnsignedLong:taskKey]];
-    
+
+    if (taskId != UIBackgroundTaskInvalid) {
+        //add this task identifier to the active task dictionary
+        @synchronized(self.dictTaskIdentifiers) {
+            [self.dictTaskIdentifiers setObject:[NSNumber numberWithUnsignedLong:taskId] forKey:[NSNumber numberWithUnsignedLong:taskKey]];
+        }
+    }
+
     //return the dictionary key
     return taskKey;
 }

@@ -14,6 +14,9 @@ public class HeadlessService extends HeadlessJsTaskService {
     @Override
     protected @Nullable
     HeadlessJsTaskConfig getTaskConfig(Intent intent) {
+        if (intent == null) {
+            return null;
+        }
         Bundle extras = intent.getExtras();
         if (extras != null) {
             return new HeadlessJsTaskConfig(

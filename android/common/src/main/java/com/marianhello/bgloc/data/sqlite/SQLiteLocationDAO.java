@@ -217,7 +217,7 @@ public class SQLiteLocationDAO implements LocationDAO {
    * @return rowId or -1 when error occured
    */
   public long persistLocation(BackgroundLocation location, int maxRows) {
-    if (maxRows == 0) {
+    if (maxRows <= 0) {
       return -1;
     }
 
@@ -231,92 +231,99 @@ public class SQLiteLocationDAO implements LocationDAO {
       return db.insertOrThrow(LocationEntry.TABLE_NAME, LocationEntry.COLUMN_NAME_NULLABLE, values);
     }
 
-    db.beginTransactionNonExclusive();
-
-    if (rowCount > maxRows) {
-      sql = new StringBuilder("DELETE FROM ")
-              .append(LocationEntry.TABLE_NAME)
-              .append(" WHERE ").append(LocationEntry._ID)
-              .append(" IN (SELECT ").append(LocationEntry._ID)
-              .append(" FROM ").append(LocationEntry.TABLE_NAME)
-              .append(" ORDER BY ").append(LocationEntry.COLUMN_NAME_TIME)
-              .append(" LIMIT ?)")
-              .toString();
-      db.execSQL(sql, new Object[] {(rowCount - maxRows)});
-      shouldVacuum = true;
-    }
-
-    // get oldest location id to be overwritten
-    Cursor cursor = null;
     long locationId;
+    db.beginTransactionNonExclusive();
     try {
-      cursor = db.query(
-              LocationEntry.TABLE_NAME,
-              new String[] { "min(" + LocationEntry._ID + ")" },
-              TextUtils.join("", new String[]{
-                      LocationEntry.COLUMN_NAME_TIME,
-                      "= (SELECT min(",
-                      LocationEntry.COLUMN_NAME_TIME,
-                      ") FROM ",
-                      LocationEntry.TABLE_NAME,
-                      ")"
-              }),
-              null, null, null, null);
-      cursor.moveToFirst();
-      locationId = cursor.getLong(0);
-    } finally {
-      if (cursor != null) {
-        cursor.close();
+      if (rowCount > maxRows) {
+        sql = new StringBuilder("DELETE FROM ")
+                .append(LocationEntry.TABLE_NAME)
+                .append(" WHERE ").append(LocationEntry._ID)
+                .append(" IN (SELECT ").append(LocationEntry._ID)
+                .append(" FROM ").append(LocationEntry.TABLE_NAME)
+                .append(" ORDER BY ").append(LocationEntry.COLUMN_NAME_TIME)
+                .append(" LIMIT ?)")
+                .toString();
+        db.execSQL(sql, new Object[] {(rowCount - maxRows)});
+        shouldVacuum = true;
       }
+
+      // get oldest location id to be overwritten
+      Cursor cursor = null;
+      try {
+        cursor = db.query(
+                LocationEntry.TABLE_NAME,
+                new String[] { "min(" + LocationEntry._ID + ")" },
+                TextUtils.join("", new String[]{
+                        LocationEntry.COLUMN_NAME_TIME,
+                        "= (SELECT min(",
+                        LocationEntry.COLUMN_NAME_TIME,
+                        ") FROM ",
+                        LocationEntry.TABLE_NAME,
+                        ")"
+                }),
+                null, null, null, null);
+        if (cursor == null || !cursor.moveToFirst() || cursor.isNull(0)) {
+          ContentValues values = getContentValues(location);
+          locationId = db.insertOrThrow(LocationEntry.TABLE_NAME, LocationEntry.COLUMN_NAME_NULLABLE, values);
+          db.setTransactionSuccessful();
+          return locationId;
+        }
+        locationId = cursor.getLong(0);
+      } finally {
+        if (cursor != null) {
+          cursor.close();
+        }
+      }
+
+      sql = new StringBuilder("UPDATE ")
+              .append(LocationEntry.TABLE_NAME).append(" SET ")
+              .append(LocationEntry.COLUMN_NAME_PROVIDER).append("= ?,")
+              .append(LocationEntry.COLUMN_NAME_TIME).append("= ?,")
+              .append(LocationEntry.COLUMN_NAME_ACCURACY).append("= ?,")
+              .append(LocationEntry.COLUMN_NAME_SPEED).append("= ?,")
+              .append(LocationEntry.COLUMN_NAME_BEARING).append("= ?,")
+              .append(LocationEntry.COLUMN_NAME_ALTITUDE).append("= ?,")
+              .append(LocationEntry.COLUMN_NAME_RADIUS).append("= ?,")
+              .append(LocationEntry.COLUMN_NAME_LATITUDE).append("= ?,")
+              .append(LocationEntry.COLUMN_NAME_LONGITUDE).append("= ?,")
+              .append(LocationEntry.COLUMN_NAME_HAS_ACCURACY).append("= ?,")
+              .append(LocationEntry.COLUMN_NAME_HAS_SPEED).append("= ?,")
+              .append(LocationEntry.COLUMN_NAME_HAS_BEARING).append("= ?,")
+              .append(LocationEntry.COLUMN_NAME_HAS_ALTITUDE).append("= ?,")
+              .append(LocationEntry.COLUMN_NAME_HAS_RADIUS).append("= ?,")
+              .append(LocationEntry.COLUMN_NAME_LOCATION_PROVIDER).append("= ?,")
+              .append(LocationEntry.COLUMN_NAME_BATCH_START_MILLIS).append("= ?,")
+              .append(LocationEntry.COLUMN_NAME_STATUS).append("= ?,")
+              .append(LocationEntry.COLUMN_NAME_MOCK_FLAGS).append("= ?")
+              .append(" WHERE ").append(LocationEntry._ID)
+              .append("= ?")
+              .toString();
+      db.execSQL(sql, new Object[] {
+              location.getProvider(),
+              location.getTime(),
+              location.getAccuracy(),
+              location.getSpeed(),
+              location.getBearing(),
+              location.getAltitude(),
+              location.getRadius(),
+              location.getLatitude(),
+              location.getLongitude(),
+              location.hasAccuracy() ? 1 : 0,
+              location.hasSpeed() ? 1 : 0,
+              location.hasBearing() ? 1 : 0,
+              location.hasAltitude() ? 1 : 0,
+              location.hasRadius() ? 1 : 0,
+              location.getLocationProvider(),
+              location.getBatchStartMillis(),
+              location.getStatus(),
+              location.getMockFlags(),
+              locationId
+      });
+
+      db.setTransactionSuccessful();
+    } finally {
+      db.endTransaction();
     }
-
-    sql = new StringBuilder("UPDATE ")
-            .append(LocationEntry.TABLE_NAME).append(" SET ")
-            .append(LocationEntry.COLUMN_NAME_PROVIDER).append("= ?,")
-            .append(LocationEntry.COLUMN_NAME_TIME).append("= ?,")
-            .append(LocationEntry.COLUMN_NAME_ACCURACY).append("= ?,")
-            .append(LocationEntry.COLUMN_NAME_SPEED).append("= ?,")
-            .append(LocationEntry.COLUMN_NAME_BEARING).append("= ?,")
-            .append(LocationEntry.COLUMN_NAME_ALTITUDE).append("= ?,")
-            .append(LocationEntry.COLUMN_NAME_RADIUS).append("= ?,")
-            .append(LocationEntry.COLUMN_NAME_LATITUDE).append("= ?,")
-            .append(LocationEntry.COLUMN_NAME_LONGITUDE).append("= ?,")
-            .append(LocationEntry.COLUMN_NAME_HAS_ACCURACY).append("= ?,")
-            .append(LocationEntry.COLUMN_NAME_HAS_SPEED).append("= ?,")
-            .append(LocationEntry.COLUMN_NAME_HAS_BEARING).append("= ?,")
-            .append(LocationEntry.COLUMN_NAME_HAS_ALTITUDE).append("= ?,")
-            .append(LocationEntry.COLUMN_NAME_HAS_RADIUS).append("= ?,")
-            .append(LocationEntry.COLUMN_NAME_LOCATION_PROVIDER).append("= ?,")
-            .append(LocationEntry.COLUMN_NAME_BATCH_START_MILLIS).append("= ?,")
-            .append(LocationEntry.COLUMN_NAME_STATUS).append("= ?,")
-            .append(LocationEntry.COLUMN_NAME_MOCK_FLAGS).append("= ?")
-            .append(" WHERE ").append(LocationEntry._ID)
-            .append("= ?")
-            .toString();
-    db.execSQL(sql, new Object[] {
-            location.getProvider(),
-            location.getTime(),
-            location.getAccuracy(),
-            location.getSpeed(),
-            location.getBearing(),
-            location.getAltitude(),
-            location.getRadius(),
-            location.getLatitude(),
-            location.getLongitude(),
-            location.hasAccuracy() ? 1 : 0,
-            location.hasSpeed() ? 1 : 0,
-            location.hasBearing() ? 1 : 0,
-            location.hasAltitude() ? 1 : 0,
-            location.hasRadius() ? 1 : 0,
-            location.getLocationProvider(),
-            location.getBatchStartMillis(),
-            location.getStatus(),
-            location.getMockFlags(),
-            locationId
-    });
-
-    db.setTransactionSuccessful();
-    db.endTransaction();
 
     if (shouldVacuum) { db.execSQL("VACUUM"); }
 
@@ -345,6 +352,9 @@ public class SQLiteLocationDAO implements LocationDAO {
 
   public BackgroundLocation deleteFirstUnpostedLocation() {
     BackgroundLocation location = getFirstUnpostedLocation();
+    if (location == null) {
+      return null;
+    }
     deleteLocationById(location.getLocationId());
 
     return location;
@@ -369,6 +379,9 @@ public class SQLiteLocationDAO implements LocationDAO {
   }
 
   public void updateLocationForSync(long locationId) {
+    if (locationId < 0) {
+      return;
+    }
     ContentValues values = new ContentValues();
     values.put(LocationEntry.COLUMN_NAME_STATUS, BackgroundLocation.SYNC_PENDING);
 

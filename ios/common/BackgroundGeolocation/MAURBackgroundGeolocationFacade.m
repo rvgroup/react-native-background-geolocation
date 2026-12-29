@@ -128,9 +128,9 @@ FMDBLogger *sqliteLogger;
     if (isStarted) {
         // Note: CLLocationManager must be created on a thread with an active run loop (main thread)
         [self runOnMainThread:^{
-            
+            BOOL providerChanged = ![currentConfig.locationProvider isEqual:_config.locationProvider];
             // requesting new provider
-            if (![currentConfig.locationProvider isEqual:_config.locationProvider]) {
+            if (providerChanged) {
                 [locationProvider onDestroy]; // destroy current provider
                 locationProvider = [self getProvider:_config.locationProvider.intValue error:&error];
             }
@@ -143,9 +143,11 @@ FMDBLogger *sqliteLogger;
             if (![locationProvider onConfigure:_config error:&error]) {
                 return;
             }
-            
-            isStarted = [locationProvider onStart:&error];
+
             locationProvider.delegate = self;
+            if (providerChanged) {
+                isStarted = [locationProvider onStart:&error];
+            }
         }];
     }
     
@@ -174,7 +176,7 @@ FMDBLogger *sqliteLogger;
     DDLogInfo(@"%@ #start: %d", TAG, isStarted);
     
     if (isStarted) {
-        return NO;
+        return YES;
     }
     
     __block NSError *error = nil;
@@ -225,11 +227,13 @@ FMDBLogger *sqliteLogger;
     
     [postLocationTask stop];
     
+    __block BOOL stopped = NO;
     [self runOnMainThread:^{
-        isStarted = ![locationProvider onStop:outError];
+        stopped = [locationProvider onStop:outError];
+        isStarted = !stopped;
     }];
     
-    return isStarted;
+    return stopped;
 }
 
 /**
@@ -369,7 +373,8 @@ FMDBLogger *sqliteLogger;
 {
     __block NSError *error = nil;
     __block CLLocation *location = nil;
-    
+    __block INTULocationRequestID requestId = 0;
+
     dispatch_semaphore_t sema = dispatch_semaphore_create(0);
     [self runOnMainThread:^{
         CLLocation *currentLocation = [MAURLocationManager sharedInstance].locationManager.location;
@@ -383,30 +388,38 @@ FMDBLogger *sqliteLogger;
         }
 
         INTULocationManager *locationManager = [INTULocationManager sharedInstance];
-        float timeoutInSeconds = ceil((float)timeout/1000);
-        [locationManager requestLocationWithDesiredAccuracy:enableHighAccuracy ? INTULocationAccuracyRoom : INTULocationAccuracyCity
+        float timeoutInSeconds = timeout > 0 ? ceil((float)timeout / 1000.0f) : 30.0f;
+        requestId = [locationManager requestLocationWithDesiredAccuracy:enableHighAccuracy ? INTULocationAccuracyRoom : INTULocationAccuracyCity
                                                     timeout:timeoutInSeconds
                                        delayUntilAuthorized:YES    // This parameter is optional, defaults to NO if omitted
                                                       block:^(CLLocation *currentLocation, INTULocationAccuracy achievedAccuracy, INTULocationStatus status) {
                                                           if (status == INTULocationStatusSuccess) {
-                                                              // Request succeeded, meaning achievedAccuracy is at least the requested accuracy, and
-                                                              // currentLocation contains the device's current location.
                                                               location = currentLocation;
                                                           }
+                                                          else if (status == INTULocationStatusServicesDenied || status == INTULocationStatusServicesRestricted) {
+                                                              error = [NSError errorWithDomain:BGGeolocationDomain code:PERMISSION_DENIED userInfo:nil];
+                                                          }
                                                           else if (status == INTULocationStatusTimedOut) {
-                                                              // Wasn't able to locate the user with the requested accuracy within the timeout interval.
-                                                              // However, currentLocation contains the best location available (if any) as of right now,
-                                                              // and achievedAccuracy has info on the accuracy/recency of the location in currentLocation.
                                                               error = [NSError errorWithDomain:BGGeolocationDomain code:TIMEOUT userInfo:nil];
                                                           }
                                                           else {
-                                                              // An error occurred, more info is available by looking at the specific status returned.
                                                               error = [NSError errorWithDomain:BGGeolocationDomain code:POSITION_UNAVAILABLE userInfo:nil];
                                                           }
                                                           dispatch_semaphore_signal(sema);
                                                       }];
     }];
-    dispatch_semaphore_wait(sema, DISPATCH_TIME_FOREVER);
+
+    // Bound semaphore wait so a missing authorization callback can never deadlock the thread.
+    int64_t waitSeconds = (timeout > 0 && timeout < 600000) ? ((int64_t)ceil((double)timeout / 1000.0) + 10) : 65;
+    dispatch_time_t waitTime = dispatch_time(DISPATCH_TIME_NOW, waitSeconds * NSEC_PER_SEC);
+    if (dispatch_semaphore_wait(sema, waitTime) != 0) {
+        [self runOnMainThread:^{
+            if (requestId > 0) {
+                [[INTULocationManager sharedInstance] cancelLocationRequest:requestId];
+            }
+        }];
+        error = [NSError errorWithDomain:BGGeolocationDomain code:TIMEOUT userInfo:nil];
+    }
 
     if (location != nil) {
         return [MAURLocation fromCLLocation:location];
@@ -495,19 +508,22 @@ FMDBLogger *sqliteLogger;
 - (void) onStationaryChanged:(MAURLocation *)location
 {
     DDLogDebug(@"%@ #onStationaryChanged", TAG);
-    stationaryLocation = location;
-    
-    [postLocationTask add:location];
-    
+    MAURLocation *persisted = [postLocationTask persistLocation:location];
+    if (persisted == nil) {
+        return;
+    }
+    stationaryLocation = persisted;
+    [postLocationTask enqueue:persisted];
+
     MAURConfig *config = [self getConfig];
     if ([config isDebugging]) {
         double distanceFilter = [MAURLocationManager sharedInstance].distanceFilter;
         [self notify:[NSString stringWithFormat:@"Stationary update: %s\nSPD: %0.0f | DF: %f | ACY: %0.0f | RAD: %0.0f",
                       ((operationMode == MAURForegroundMode) ? "FG" : "BG"),
-                      [location.speed doubleValue],
+                      [persisted.speed doubleValue],
                       distanceFilter,
-                      [location.accuracy doubleValue],
-                      [location.radius doubleValue]
+                      [persisted.accuracy doubleValue],
+                      [persisted.radius doubleValue]
                       ]];
         
         AudioServicesPlaySystemSound (locationSyncSound);
@@ -515,25 +531,28 @@ FMDBLogger *sqliteLogger;
     
     // Any javascript stationaryRegion event-listeners?
     if (self.delegate && [self.delegate respondsToSelector:@selector(onStationaryChanged:)]) {
-        [self.delegate onStationaryChanged:location];
+        [self.delegate onStationaryChanged:persisted];
     }
 }
 
 - (void) onLocationChanged:(MAURLocation *)location
 {
     DDLogDebug(@"%@ #onLocationChanged %@", TAG, location);
+    MAURLocation *persisted = [postLocationTask persistLocation:location];
+    if (persisted == nil) {
+        return;
+    }
     stationaryLocation = nil;
-    
-    [postLocationTask add:location];
-    
+    [postLocationTask enqueue:persisted];
+
     MAURConfig *config = [self getConfig];
     if ([config isDebugging]) {
         double distanceFilter = [MAURLocationManager sharedInstance].distanceFilter;
         [self notify:[NSString stringWithFormat:@"Location update: %s\nSPD: %0.0f | DF: %f | ACY: %0.0f",
                       ((operationMode == MAURForegroundMode) ? "FG" : "BG"),
-                      [location.speed doubleValue],
+                      [persisted.speed doubleValue],
                       distanceFilter,
-                      [location.accuracy doubleValue]
+                      [persisted.accuracy doubleValue]
                       ]];
         
         AudioServicesPlaySystemSound (locationSyncSound);
@@ -541,7 +560,7 @@ FMDBLogger *sqliteLogger;
     
     // Delegate to main module
     if (self.delegate && [self.delegate respondsToSelector:@selector(onLocationChanged:)]) {
-        [self.delegate onLocationChanged:location];
+        [self.delegate onLocationChanged:persisted];
     }
 }
 

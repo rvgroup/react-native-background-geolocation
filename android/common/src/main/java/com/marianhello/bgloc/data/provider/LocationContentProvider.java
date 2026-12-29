@@ -83,7 +83,9 @@ public class LocationContentProvider extends ContentProvider {
         Context context = getContext();
         ResourceResolver resourceResolver = ResourceResolver.newInstance(getContext());
         initialize(resourceResolver.getAuthority());
-        mDatabaseHelper = new SQLiteOpenHelper(context);
+        // Share the process-wide SQLiteOpenHelper singleton with ConfigurationDAO
+        // to avoid multi-connection SQLiteDatabaseLockedException under concurrent writes.
+        mDatabaseHelper = SQLiteOpenHelper.getHelper(context);
         return true;
     }
 

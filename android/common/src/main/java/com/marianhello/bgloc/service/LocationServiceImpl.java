@@ -132,9 +132,11 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
     private TaskRunner mHeadlessTaskRunner;
 
     private long mServiceId = -1;
-    private static boolean sIsRunning = false;
+    private static volatile boolean sIsRunning = false;
     private boolean mIsInForeground = false;
     private volatile long mConfigGeneration = 0;
+    private ConnectivityManager.NetworkCallback mNetworkCallback;
+    private boolean mConnectivityReceiverRegistered = false;
 
     private static LocationTransform sLocationTransform;
     private static LocationProviderFactory sLocationProviderFactory;
@@ -243,8 +245,66 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
             }
         });
 
-        registerReceiver(connectivityChangeReceiver, new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION));
+        registerConnectivityMonitor();
         NotificationHelper.registerServiceChannel(this);
+    }
+
+    private void registerConnectivityMonitor() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            ConnectivityManager cm =
+                    (ConnectivityManager) this.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                ConnectivityManager.NetworkCallback callback = new ConnectivityManager.NetworkCallback() {
+                    @Override
+                    public void onAvailable(Network network) {
+                        if (mPostLocationTask != null) {
+                            mPostLocationTask.setHasConnectivity(true);
+                        }
+                        logger.info("Network condition changed has connectivity: true");
+                    }
+
+                    @Override
+                    public void onLost(Network network) {
+                        boolean hasConnectivity = isNetworkAvailable();
+                        if (mPostLocationTask != null) {
+                            mPostLocationTask.setHasConnectivity(hasConnectivity);
+                        }
+                        logger.info("Network condition changed has connectivity: {}", hasConnectivity);
+                    }
+                };
+                try {
+                    cm.registerDefaultNetworkCallback(callback);
+                    mNetworkCallback = callback;
+                    if (mPostLocationTask != null) {
+                        mPostLocationTask.setHasConnectivity(isNetworkAvailable());
+                    }
+                    return;
+                } catch (Exception ex) {
+                    logger.warn("Unable to register NetworkCallback, falling back to broadcast receiver: {}", ex.getMessage());
+                }
+            }
+        }
+        registerReceiver(connectivityChangeReceiver, new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION));
+        mConnectivityReceiverRegistered = true;
+    }
+
+    private void unregisterConnectivityMonitor() {
+        if (mNetworkCallback != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            ConnectivityManager cm =
+                    (ConnectivityManager) this.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                try {
+                    cm.unregisterNetworkCallback(mNetworkCallback);
+                } catch (Exception ex) {
+                    logger.warn("Unable to unregister NetworkCallback: {}", ex.getMessage());
+                }
+            }
+            mNetworkCallback = null;
+        }
+        if (mConnectivityReceiverRegistered) {
+            unregisterReceiver(connectivityChangeReceiver);
+            mConnectivityReceiverRegistered = false;
+        }
     }
 
     @Override
@@ -283,7 +343,7 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
             logger.warn("Unable to stop worker on service destroy: {}", ex.getMessage());
         }
 
-        unregisterReceiver(connectivityChangeReceiver);
+        unregisterConnectivityMonitor();
 
         super.onDestroy();
     }
@@ -306,6 +366,12 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null || !containsCommand(intent)) {
+            Config config = getConfig();
+            if (!Boolean.TRUE.equals(config.getIsStarted()) && !Boolean.TRUE.equals(config.getStartOnBoot())) {
+                logger.info("Ignoring sticky restart because tracking is not active");
+                stopSelf();
+                return START_NOT_STICKY;
+            }
             // when service was killed and restarted we will restart service
             start();
             startHeadlessTask();
@@ -424,8 +490,15 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
         mProvider = provider;
         mIsInForeground = false;
         sIsRunning = true;
+        if (!BackgroundGeolocationFacade.isUiActive()
+                && mHeadlessTaskRunner == null
+                && mHeadlessTaskRunnerClass != null) {
+            // Restarted from watchdog/boot without a live UI Activity: ensure
+            // headless JS delivery is enabled immediately.
+            startHeadlessTask();
+        }
         provider.onStart();
-        if (mConfig.getStartForeground()) {
+        if (Boolean.TRUE.equals(mConfig.getStartForeground())) {
             startForeground();
         }
 
@@ -482,7 +555,7 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
     }
 
     @Override
-    public void startForeground() {
+    public synchronized void startForeground() {
         // https://stackoverflow.com/questions/70044393/fatal-android-12-exception-startforegroundservice-not-allowed-due-to-mallows
         if (sIsRunning && !mIsInForeground) {
             Config config = getConfig();
@@ -567,78 +640,83 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
         new Handler(Looper.getMainLooper()).post(new Runnable() {
             @Override
             public void run() {
-                if (generation != mConfigGeneration) {
-                    // A newer configuration has already been queued.
-                    return;
-                }
-                if (!sIsRunning) {
-                    // Service is not started (or has already stopped). The
-                    // configuration is stored in mConfig and will be applied
-                    // by start(), which creates the location provider.
-                    return;
-                }
-
-                try {
-                    boolean wasForeground = Boolean.TRUE.equals(previousConfig.getStartForeground());
-                    boolean isForeground = Boolean.TRUE.equals(newConfig.getStartForeground());
-
-                    if (wasForeground && !isForeground) {
-                        stopForeground();
+                synchronized (LocationServiceImpl.this) {
+                    if (generation != mConfigGeneration) {
+                        // A newer configuration has already been queued.
+                        return;
                     }
-
-                    if (isForeground) {
-                        if (!wasForeground) {
-                            // was not running in foreground, so start in foreground
-                            startForeground();
-                        } else {
-                            // was running in foreground, so just update existing notification
-                            Notification notification = new NotificationHelper.NotificationFactory(LocationServiceImpl.this).getNotification(
-                                    newConfig.getNotificationTitle(),
-                                    newConfig.getNotificationText(),
-                                    newConfig.getLargeNotificationIcon(),
-                                    newConfig.getSmallNotificationIcon(),
-                                    newConfig.getNotificationIconColor());
-
-                            NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                            notificationManager.notify(NOTIFICATION_ID, notification);
-                        }
-                    }
-
-                    if (mProvider == null) {
-                        logger.warn("Location provider is not initialized; creating provider for current configuration");
-                        LocationProvider provider = new LocationProviderFactory(LocationServiceImpl.this)
-                                .getInstance(newConfig.getLocationProvider());
-                        provider.setDelegate(LocationServiceImpl.this);
-                        provider.onCreate();
-                        provider.onConfigure(newConfig);
-                        mProvider = provider;
-                        provider.onStart();
+                    if (!sIsRunning) {
+                        // Service is not started (or has already stopped). The
+                        // configuration is stored in mConfig and will be applied
+                        // by start(), which creates the location provider.
                         return;
                     }
 
-                    if (!Objects.equals(previousConfig.getLocationProvider(), newConfig.getLocationProvider())) {
-                        boolean shouldStart = mProvider.isStarted();
-                        LocationProvider oldProvider = mProvider;
-                        mProvider = null;
-                        try {
-                            oldProvider.onDestroy();
-                        } catch (Exception ex) {
-                            logger.error("Previous location provider destroy failed: {}", ex.getMessage(), ex);
+                    try {
+                        boolean wasForeground = Boolean.TRUE.equals(previousConfig.getStartForeground());
+                        boolean isForeground = Boolean.TRUE.equals(newConfig.getStartForeground());
+
+                        if (wasForeground && !isForeground) {
+                            stopForeground();
                         }
-                        LocationProvider provider = new LocationProviderFactory(LocationServiceImpl.this)
-                                .getInstance(newConfig.getLocationProvider());
-                        provider.setDelegate(LocationServiceImpl.this);
-                        provider.onCreate();
-                        provider.onConfigure(newConfig);
-                        mProvider = provider;
-                        if (shouldStart) {
+
+                        if (isForeground) {
+                            if (!mIsInForeground) {
+                                // Not currently in foreground (either toggled on or a previous
+                                // background startForeground() failed): promote now.
+                                startForeground();
+                            } else {
+                                // Already running in foreground: update existing notification.
+                                Notification notification = new NotificationHelper.NotificationFactory(LocationServiceImpl.this).getNotification(
+                                        newConfig.getNotificationTitle(),
+                                        newConfig.getNotificationText(),
+                                        newConfig.getLargeNotificationIcon(),
+                                        newConfig.getSmallNotificationIcon(),
+                                        newConfig.getNotificationIconColor());
+
+                                NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                                if (notificationManager != null) {
+                                    notificationManager.notify(NOTIFICATION_ID, notification);
+                                }
+                            }
+                        }
+
+                        if (mProvider == null) {
+                            logger.warn("Location provider is not initialized; creating provider for current configuration");
+                            LocationProvider provider = new LocationProviderFactory(LocationServiceImpl.this)
+                                    .getInstance(newConfig.getLocationProvider());
+                            provider.setDelegate(LocationServiceImpl.this);
+                            provider.onCreate();
+                            provider.onConfigure(newConfig);
+                            mProvider = provider;
                             provider.onStart();
+                            return;
                         }
-                    } else {
-                        mProvider.onConfigure(newConfig);
+
+                        if (!Objects.equals(previousConfig.getLocationProvider(), newConfig.getLocationProvider())) {
+                            boolean shouldStart = mProvider.isStarted();
+                            LocationProvider oldProvider = mProvider;
+                            mProvider = null;
+                            try {
+                                oldProvider.onDestroy();
+                            } catch (Exception ex) {
+                                logger.error("Previous location provider destroy failed: {}", ex.getMessage(), ex);
+                            }
+                            LocationProvider provider = new LocationProviderFactory(LocationServiceImpl.this)
+                                    .getInstance(newConfig.getLocationProvider());
+                            provider.setDelegate(LocationServiceImpl.this);
+                            provider.onCreate();
+                            provider.onConfigure(newConfig);
+                            mProvider = provider;
+                            if (shouldStart) {
+                                provider.onStart();
+                            }
+                        } else {
+                            mProvider.onConfigure(newConfig);
+                        }
+                    } catch (Exception ex) {
+                        logger.error("Applying configuration failed: {}", ex.getMessage(), ex);
                     }
-                } catch (Exception ex) {
-                    logger.error("Applying configuration failed: {}", ex.getMessage(), ex);
                 }
             }
         });
@@ -710,6 +788,100 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
         LocationServiceImpl.broadcastBundle(context, bundle);
     }
 
+    /**
+     * Deliver a fallback location obtained by {@link LocationWorker} when the
+     * foreground service is not running. Persists to SQLite (assigning an id),
+     * notifies any live UI receiver, invokes the persisted headless task runner
+     * when no UI is active, and queues HTTP sync if configured.
+     */
+    static void deliverWorkerLocation(Context context, BackgroundLocation location) {
+        if (context == null || location == null) {
+            return;
+        }
+        Context appContext = context.getApplicationContext();
+        org.slf4j.Logger log = LoggerManager.getLogger(LocationServiceImpl.class);
+
+        if (sLocationTransform != null) {
+            location = sLocationTransform.transformLocationBeforeCommit(appContext, location);
+            if (location == null) {
+                log.debug("Skipping worker location as requested by locationTransform");
+                return;
+            }
+        }
+
+        Config config = null;
+        try {
+            config = DAOFactory.createConfigurationDAO(appContext).retrieveConfiguration();
+        } catch (Exception ex) {
+            log.warn("Worker unable to load configuration: {}", ex.getMessage());
+        }
+        if (config == null) {
+            config = Config.getDefault();
+        }
+
+        long locationId = -1;
+        LocationDAO locationDAO = null;
+        try {
+            locationDAO = DAOFactory.createLocationDAO(appContext);
+            Integer maxLocations = config.getMaxLocations();
+            locationId = maxLocations != null
+                    ? locationDAO.persistLocation(location, maxLocations)
+                    : locationDAO.persistLocation(location);
+            if (locationId >= 0) {
+                location.setLocationId(locationId);
+            }
+        } catch (Exception ex) {
+            log.warn("Worker unable to persist location: {}", ex.getMessage());
+        }
+
+        broadcastLocation(appContext, location);
+
+        if (!BackgroundGeolocationFacade.isUiActive()) {
+            String runnerClass = getPersistedHeadlessTaskRunner(appContext);
+            if (runnerClass != null) {
+                try {
+                    TaskRunner runner = new TaskRunnerFactory().getTaskRunner(runnerClass);
+                    if (runner instanceof AbstractTaskRunner) {
+                        ((AbstractTaskRunner) runner).setContext(appContext);
+                    }
+                    runner.runTask(new LocationTask(location) {
+                        @Override
+                        public void onError(String errorMessage) {
+                            log.error("Worker headless location task error: {}", errorMessage);
+                        }
+
+                        @Override
+                        public void onResult(String value) {
+                            log.debug("Worker headless location task result: {}", value);
+                        }
+                    });
+                } catch (Exception ex) {
+                    log.error("Worker headless task execution failed: {}", ex.getMessage());
+                }
+            }
+        }
+
+        if (locationDAO != null && locationId >= 0 && (config.hasValidUrl() || config.hasValidSyncUrl())) {
+            try {
+                locationDAO.updateLocationForSync(locationId);
+                if (config.hasValidSyncUrl()) {
+                    long syncCount = locationDAO.getLocationsForSyncCount(System.currentTimeMillis());
+                    Integer threshold = config.getSyncThreshold();
+                    if (threshold == null || syncCount >= threshold) {
+                        ResourceResolver resolver = ResourceResolver.newInstance(appContext);
+                        Account account = AccountHelper.CreateSyncAccount(
+                                appContext, resolver.getAccountName(), resolver.getAccountType());
+                        if (account != null) {
+                            SyncService.sync(account, resolver.getAuthority(), false);
+                        }
+                    }
+                }
+            } catch (Exception ex) {
+                log.warn("Worker unable to queue location sync: {}", ex.getMessage());
+            }
+        }
+    }
+
     @Override
     public void onLocation(BackgroundLocation location) {
         logger.debug("New location {}", location.toString());
@@ -719,6 +891,10 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
             logger.debug("Skipping location as requested by the locationTransform");
             return;
         }
+
+        // Persist synchronously first so location.getLocationId() is populated
+        // in both live JS events and headless task payloads.
+        mPostLocationTask.persist(location);
 
         broadcastLocation(getApplicationContext(), location);
 
@@ -734,7 +910,7 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
             }
         });
 
-        postLocation(location);
+        mPostLocationTask.enqueue(location);
     }
 
     @Override
@@ -746,6 +922,8 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
             logger.debug("Skipping location as requested by the locationTransform");
             return;
         }
+
+        mPostLocationTask.persist(location);
 
         Bundle bundle = new Bundle();
         bundle.putInt("action", MSG_ON_STATIONARY);
@@ -764,7 +942,7 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
             }
         });
 
-        postLocation(location);
+        mPostLocationTask.enqueue(location);
     }
 
     @Override
@@ -857,12 +1035,18 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
     }
 
     private void runHeadlessTask(Task task) {
-        if (mHeadlessTaskRunner == null) {
+        TaskRunner runner = mHeadlessTaskRunner;
+        if (runner == null) {
             return;
         }
 
         logger.debug("Running headless task: {}", task);
-        mHeadlessTaskRunner.runTask(task);
+        try {
+            runner.runTask(task);
+        } catch (Exception ex) {
+            logger.error("Headless task execution failed: {}", ex.getMessage(), ex);
+            task.onError(ex.getMessage());
+        }
     }
 
     /**
@@ -920,9 +1104,11 @@ public class LocationServiceImpl extends Service implements ProviderDelegate, Lo
                 return false;
             }
             NetworkCapabilities capabilities = cm.getNetworkCapabilities(network);
+            // Do not hard-require NET_CAPABILITY_VALIDATED: on networks where
+            // Google's connectivity check endpoint is blocked, the user's own
+            // backend can still be reachable.
             return capabilities != null
-                    && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+                    && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
         }
 
         return true;

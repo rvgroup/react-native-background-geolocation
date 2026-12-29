@@ -20,7 +20,8 @@
 
 @implementation RCTBackgroundGeolocation {
     MAURBackgroundGeolocationFacade* facade;
-    
+    BOOL hasListeners;
+
     API_AVAILABLE(ios(10.0))
     __weak id<UNUserNotificationCenterDelegate> prevNotificationDelegate;
 }
@@ -51,30 +52,49 @@ RCT_EXPORT_MODULE();
 
 - (void)startObserving
 {
-    // Events are produced by the location facade; no native subscription is
-    // required here.
+    hasListeners = YES;
 }
 
 - (void)stopObserving
 {
-    // Keep the tracking service alive when JS listeners are removed.
+    // Keep the tracking service alive when JS listeners are removed, but stop
+    // emitting events until listeners re-attach.
+    hasListeners = NO;
+}
+
+- (void)restoreNotificationDelegate
+{
+    if (@available(iOS 10.0, *)) {
+        UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
+        if (center.delegate == self) {
+            center.delegate = prevNotificationDelegate;
+        }
+        prevNotificationDelegate = nil;
+    }
 }
 
 - (void)invalidate
 {
+    hasListeners = NO;
+    facade.delegate = nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [self restoreNotificationDelegate];
     [super invalidate];
 }
 
 - (void)dealloc
 {
+    hasListeners = NO;
+    facade.delegate = nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [self restoreNotificationDelegate];
 }
 
 -(instancetype)init
 {
     self = [super init];
     if (self) {
+        hasListeners = NO;
         facade = [[MAURBackgroundGeolocationFacade alloc] init];
         facade.delegate = self;
         
@@ -83,7 +103,8 @@ RCT_EXPORT_MODULE();
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onFinishLaunching:) name:UIApplicationDidFinishLaunchingNotification object:nil];
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onAppTerminate:) name:UIApplicationWillTerminateNotification object:nil];
 
-        // HACK: it seems to be too late to register on launch observer so trigger it manually
+        // Configure debug notifications if already enabled in persisted config;
+        // do not emit JS events here because callableJSModules is not wired yet.
         [self onFinishLaunching:nil];
     }
 
@@ -136,7 +157,18 @@ RCT_EXPORT_METHOD(stop)
 RCT_EXPORT_METHOD(switchMode:(NSNumber*)mode success:(RCTResponseSenderBlock)success failure:(RCTResponseSenderBlock)failure)
 {
     RCTLogInfo(@"RCTBackgroundGeolocation #switchMode");
-    [facade switchMode:[mode integerValue]];
+    [facade switchMode:(isNull(mode) ? MAURBackgroundMode : [mode integerValue])];
+    if (success) {
+        success(@[[NSNull null]]);
+    }
+}
+
+RCT_EXPORT_METHOD(requestActivityRecognitionPermission:(RCTResponseSenderBlock)success failure:(RCTResponseSenderBlock)failure)
+{
+    // Activity recognition runtime permission is Android 10+ specific.
+    if (success) {
+        success(@[@YES]);
+    }
 }
 
 RCT_EXPORT_METHOD(isLocationEnabled:(RCTResponseSenderBlock)success failure:(RCTResponseSenderBlock)failure)
@@ -183,12 +215,12 @@ RCT_EXPORT_METHOD(getValidLocations:(RCTResponseSenderBlock)success failure:(RCT
     });
 }
 
-RCT_EXPORT_METHOD(deleteLocation:(int)locationId success:(RCTResponseSenderBlock)success failure:(RCTResponseSenderBlock)failure)
+RCT_EXPORT_METHOD(deleteLocation:(nonnull NSNumber*)locationId success:(RCTResponseSenderBlock)success failure:(RCTResponseSenderBlock)failure)
 {
     RCTLogInfo(@"RCTBackgroundGeolocation #deleteLocation");
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         NSError *error = nil;
-        BOOL result = [facade deleteLocation:[NSNumber numberWithInt:locationId] error:&error];
+        BOOL result = [facade deleteLocation:locationId error:&error];
         if (result) {
             success(@[[NSNull null]]);
         } else {
@@ -218,9 +250,12 @@ RCT_EXPORT_METHOD(getCurrentLocation:(NSDictionary*)options success:(RCTResponse
     RCTLogInfo(@"RCTBackgroundGeolocation #getCurrentLocation");
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         NSError *error = nil;
-        NSNumber *timeout = [options objectForKey:@"timeout"] ?: [NSNumber numberWithInt:INT_MAX];
-        NSNumber *maximumAge = [options objectForKey:@"maximumAge"] ?: [NSNumber numberWithLong:LONG_MAX];
-        NSNumber *enableHighAccuracy = [options objectForKey:@"enableHighAccuracy"] ?: [NSNumber numberWithBool:NO];
+        id rawTimeout = [options objectForKey:@"timeout"];
+        id rawMaximumAge = [options objectForKey:@"maximumAge"];
+        id rawHighAccuracy = [options objectForKey:@"enableHighAccuracy"];
+        NSNumber *timeout = (isNull(rawTimeout)) ? [NSNumber numberWithInt:INT_MAX] : rawTimeout;
+        NSNumber *maximumAge = (isNull(rawMaximumAge)) ? [NSNumber numberWithLong:LONG_MAX] : rawMaximumAge;
+        NSNumber *enableHighAccuracy = (isNull(rawHighAccuracy)) ? [NSNumber numberWithBool:NO] : rawHighAccuracy;
 
         MAURLocation *location = [facade getCurrentLocation:timeout.intValue maximumAge:maximumAge.longValue enableHighAccuracy:enableHighAccuracy.boolValue error:&error];
         if (location != nil) {
@@ -293,26 +328,48 @@ RCT_EXPORT_METHOD(endTask:(NSNumber* _Nonnull)taskKey)
 
 RCT_EXPORT_METHOD(forceSync:(RCTResponseSenderBlock)success failure:(RCTResponseSenderBlock)failure)
 {
-    [facade forceSync];
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        [facade forceSync];
+        if (success) {
+            success(@[[NSNull null]]);
+        }
+    });
+}
+
+- (BOOL) canEmitEvents
+{
+    return hasListeners && self.callableJSModules != nil;
 }
 
 -(void) sendEvent:(NSString*)name
 {
+    if (![self canEmitEvents]) {
+        return;
+    }
     [self sendEventWithName:name body:[NSNull null]];
 }
 
 -(void) sendEvent:(NSString*)name resultAsDictionary:(NSDictionary*)resultAsDictionary
 {
+    if (![self canEmitEvents]) {
+        return;
+    }
     [self sendEventWithName:name body:resultAsDictionary];
 }
 
 -(void) sendEvent:(NSString*)name resultAsArray:(NSArray*)resultAsArray
 {
+    if (![self canEmitEvents]) {
+        return;
+    }
     [self sendEventWithName:name body:resultAsArray];
 }
 
 -(void) sendEvent:(NSString*)name resultAsNumber:(NSNumber*)resultAsNumber
 {
+    if (![self canEmitEvents]) {
+        return;
+    }
     [self sendEventWithName:name body:resultAsNumber];
 }
 
@@ -412,8 +469,8 @@ RCT_EXPORT_METHOD(forceSync:(RCTResponseSenderBlock)success failure:(RCTResponse
 - (void) onAbortRequested
 {
     RCTLogInfo(@"RCTBackgroundGeoLocation abort requested by the server");
-    
-    if (self.bridge)
+
+    if ([self canEmitEvents])
     {
         [self sendEvent:@"abort_requested"];
     }
@@ -426,8 +483,8 @@ RCT_EXPORT_METHOD(forceSync:(RCTResponseSenderBlock)success failure:(RCTResponse
 - (void) onHttpAuthorization
 {
     RCTLogInfo(@"RCTBackgroundGeoLocation http authorization");
-    
-    if (self.bridge)
+
+    if ([self canEmitEvents])
     {
         [self sendEvent:@"http_authorization"];
     }

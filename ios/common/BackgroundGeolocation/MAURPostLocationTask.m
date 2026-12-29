@@ -27,6 +27,8 @@ static NSString * const TAG = @"MAURPostLocationTask";
 {
     Reachability *reach;
     MAURBackgroundSync *uploader;
+    NSURLSession *postSession;
+    dispatch_queue_t postQueue;
     BOOL hasConnectivity;
 }
 
@@ -41,21 +43,33 @@ static MAURLocationTransform s_locationTransform = nil;
     }
 
     hasConnectivity = YES;
+    postQueue = dispatch_queue_create("com.marianhello.bgloc.postQueue", DISPATCH_QUEUE_SERIAL);
+
+    NSURLSessionConfiguration *sessionConfig = [NSURLSessionConfiguration defaultSessionConfiguration];
+    sessionConfig.timeoutIntervalForRequest = 30.0;
+    sessionConfig.timeoutIntervalForResource = 60.0;
+    postSession = [NSURLSession sessionWithConfiguration:sessionConfig];
 
     uploader = [[MAURBackgroundSync alloc] init];
     uploader.delegate = self;
-    
-    reach = [Reachability reachabilityWithHostname:@"www.google.com"];
+
+    // Avoid reachabilityWithHostname:@"www.google.com" which can fail on
+    // restricted networks even when the app's own API is reachable, and do not
+    // stop the notifier after the first reachable callback.
+    reach = [Reachability reachabilityForInternetConnection];
+    __weak typeof(self) weakSelf = self;
     reach.reachableBlock = ^(Reachability *_reach) {
-        // keep in mind this is called on a background thread
-        // and if you are updating the UI it needs to happen
-        // on the main thread:
-        hasConnectivity = YES;
-        [_reach stopNotifier];
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (strongSelf != nil) {
+            strongSelf->hasConnectivity = YES;
+        }
     };
-    
-    reach.unreachableBlock = ^(Reachability *reach) {
-        hasConnectivity = NO;
+
+    reach.unreachableBlock = ^(Reachability *_reach) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (strongSelf != nil) {
+            strongSelf->hasConnectivity = NO;
+        }
     };
 
     return self;
@@ -72,107 +86,153 @@ static MAURLocationTransform s_locationTransform = nil;
     [reach stopNotifier];
 }
 
-- (void) add:(MAURLocation * _Nonnull)inLocation
+- (MAURLocation * _Nullable) persistLocation:(MAURLocation * _Nonnull)inLocation
 {
-    // Take this variable on the main thread to be safe
     MAURLocationTransform locationTransform = s_locationTransform;
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_BACKGROUND, 0), ^{
-        
-        MAURLocation *location = inLocation;
-        
-        if (locationTransform != nil) {
-            location = locationTransform(location);
-            
-            if (location == nil) {
-                return;
-            }
+    MAURLocation *location = inLocation;
+
+    if (locationTransform != nil) {
+        location = locationTransform(location);
+        if (location == nil) {
+            return nil;
         }
-        
+    }
+
+    MAURSQLiteLocationDAO *locationDAO = [MAURSQLiteLocationDAO sharedInstance];
+    MAURConfig *config = self.config;
+    NSInteger maxLocations = config.maxLocations != nil ? config.maxLocations.integerValue : 10000;
+    NSNumber *locationId = [locationDAO persistLocation:location limitRows:maxLocations];
+    if (locationId != nil && [locationId longLongValue] >= 0) {
+        location.locationId = locationId;
+    }
+
+    return location;
+}
+
+- (void) enqueue:(MAURLocation * _Nonnull)location
+{
+    MAURConfig *config = self.config;
+    if (config == nil) {
+        return;
+    }
+
+    dispatch_async(postQueue, ^{
         MAURSQLiteLocationDAO *locationDAO = [MAURSQLiteLocationDAO sharedInstance];
-        // TODO: investigate location id always 0
-        NSNumber *locationId = [locationDAO persistLocation:location limitRows:_config.maxLocations.integerValue];
-        
-        if (hasConnectivity && [self.config hasValidUrl]) {
+        NSNumber *locationId = location.locationId;
+
+        if (self->hasConnectivity && [config hasValidUrl]) {
             NSError *error = nil;
-            if ([self post:location toUrl:self.config.url withTemplate:self.config._template withHttpHeaders:self.config.httpHeaders error:&error]) {
+            if ([self post:location toUrl:config.url withTemplate:config._template withHttpHeaders:config.httpHeaders error:&error]) {
                 if (locationId != nil) {
                     [locationDAO deleteLocation:locationId error:nil];
                 }
             }
         }
 
-        if ([self.config hasValidSyncUrl]) {
+        if ([config hasValidSyncUrl]) {
             NSNumber *locationsCount = [locationDAO getLocationsForSyncCount];
-            if (locationsCount && [locationsCount integerValue] >= self.config.syncThreshold.integerValue) {
-                DDLogDebug(@"%@ Attempt to sync locations: %@ threshold: %@", TAG, locationsCount, self.config.syncThreshold);
+            if (locationsCount && [locationsCount integerValue] >= config.syncThreshold.integerValue) {
+                DDLogDebug(@"%@ Attempt to sync locations: %@ threshold: %@", TAG, locationsCount, config.syncThreshold);
                 [self sync];
             }
         }
     });
 }
 
+- (void) add:(MAURLocation * _Nonnull)inLocation
+{
+    MAURLocation *persisted = [self persistLocation:inLocation];
+    if (persisted != nil) {
+        [self enqueue:persisted];
+    }
+}
+
 - (BOOL) post:(MAURLocation*)location toUrl:(NSString*)url withTemplate:(id)locationTemplate withHttpHeaders:(NSMutableDictionary*)httpHeaders error:(NSError * __autoreleasing *)outError;
 {
     NSArray *locations = [[NSArray alloc] initWithObjects:[location toResultFromTemplate:locationTemplate], nil];
-    //    NSArray *jsonArray = [NSJSONSerialization JSONObjectWithData: data options: NSJSONReadingMutableContainers error: &e];
     NSData *data = [NSJSONSerialization dataWithJSONObject:locations options:0 error:outError];
     if (!data) {
         return NO;
     }
-    
-    NSString *jsonStr = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-    
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
+
+    NSURL *targetUrl = [NSURL URLWithString:url];
+    if (targetUrl == nil) {
+        return NO;
+    }
+
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:targetUrl
+                                                           cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                                       timeoutInterval:30.0];
     [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
     [request setHTTPMethod:@"POST"];
     if (httpHeaders != nil) {
-        for(id key in httpHeaders) {
+        for (id key in httpHeaders) {
             id value = [httpHeaders objectForKey:key];
-            [request addValue:value forHTTPHeaderField:key];
+            if ([key isKindOfClass:[NSString class]] && value != nil) {
+                [request setValue:[NSString stringWithFormat:@"%@", value] forHTTPHeaderField:key];
+            }
         }
     }
-    [request setHTTPBody:[jsonStr dataUsingEncoding:NSUTF8StringEncoding]];
-    
-    // Create url connection and fire request
-    NSHTTPURLResponse* urlResponse = nil;
-    [NSURLConnection sendSynchronousRequest:request returningResponse:&urlResponse error:outError];
-    
-    NSInteger statusCode = urlResponse.statusCode;
-    
+    [request setHTTPBody:data];
+
+    __block NSHTTPURLResponse *urlResponse = nil;
+    __block NSError *requestError = nil;
+    dispatch_semaphore_t sema = dispatch_semaphore_create(0);
+
+    NSURLSessionDataTask *task = [postSession dataTaskWithRequest:request completionHandler:^(NSData * _Nullable responseData, NSURLResponse * _Nullable response, NSError * _Nullable error) {
+        if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
+            urlResponse = (NSHTTPURLResponse *)response;
+        }
+        requestError = error;
+        dispatch_semaphore_signal(sema);
+    }];
+    [task resume];
+
+    dispatch_time_t waitTimeout = dispatch_time(DISPATCH_TIME_NOW, (int64_t)(35 * NSEC_PER_SEC));
+    if (dispatch_semaphore_wait(sema, waitTimeout) != 0) {
+        [task cancel];
+        requestError = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorTimedOut userInfo:nil];
+    }
+
+    if (outError != NULL && requestError != nil) {
+        *outError = requestError;
+    }
+
+    NSInteger statusCode = urlResponse != nil ? urlResponse.statusCode : 0;
+
     if (statusCode == 285)
     {
         // Okay, but we don't need to continue sending these
-        
         DDLogDebug(@"Location was sent to the server, and received an \"HTTP 285 Updated Not Required\"");
-        
+
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (_delegate && [_delegate respondsToSelector:@selector(postLocationTaskRequestedAbortUpdates:)])
+            if (self->_delegate && [self->_delegate respondsToSelector:@selector(postLocationTaskRequestedAbortUpdates:)])
             {
-                [_delegate postLocationTaskRequestedAbortUpdates:self];
+                [self->_delegate postLocationTaskRequestedAbortUpdates:self];
             }
         });
     }
 
     if (statusCode == 401)
-    {   
+    {
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (_delegate && [_delegate respondsToSelector:@selector(postLocationTaskHttpAuthorizationUpdates:)])
+            if (self->_delegate && [self->_delegate respondsToSelector:@selector(postLocationTaskHttpAuthorizationUpdates:)])
             {
-                [_delegate postLocationTaskHttpAuthorizationUpdates:self];
+                [self->_delegate postLocationTaskHttpAuthorizationUpdates:self];
             }
         });
     }
-    
+
     // All 2xx statuses are okay
-    if (statusCode >= 200 && statusCode < 300)
+    if (requestError == nil && statusCode >= 200 && statusCode < 300)
     {
         return YES;
     }
-    
-    if (*outError == nil) {
+
+    if (requestError == nil) {
         DDLogDebug(@"%@ Server error while posting locations responseCode: %ld", TAG, (long)statusCode);
     } else {
-        DDLogError(@"%@ Error while posting locations %@", TAG, [*outError localizedDescription]);
+        DDLogError(@"%@ Error while posting locations %@", TAG, [requestError localizedDescription]);
     }
 
     return NO;

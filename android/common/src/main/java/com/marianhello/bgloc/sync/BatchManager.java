@@ -83,7 +83,8 @@ public class BatchManager {
 
             );
 
-            if (cursor.getCount() < syncThreshold) {
+            int count = cursor != null ? cursor.getCount() : 0;
+            if (count == 0 || (syncThreshold != null && count < syncThreshold)) {
                 return null;
             }
 

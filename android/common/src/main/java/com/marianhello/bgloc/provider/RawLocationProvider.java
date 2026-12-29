@@ -5,6 +5,7 @@ import android.location.Criteria;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.os.Build;
 import android.os.Bundle;
 
 import com.marianhello.bgloc.Config;
@@ -46,9 +47,17 @@ public class RawLocationProvider extends AbstractLocationProvider implements Loc
         criteria.setPowerRequirement(Criteria.POWER_HIGH);
 
         try {
+            if (locationManager == null) {
+                logger.warn("LocationManager system service is unavailable");
+                return;
+            }
             String provider = locationManager.getBestProvider(criteria, true);
             if (provider == null && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
                 provider = LocationManager.GPS_PROVIDER;
+            }
+            if (provider == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    && locationManager.isProviderEnabled(LocationManager.FUSED_PROVIDER)) {
+                provider = LocationManager.FUSED_PROVIDER;
             }
             if (provider == null && locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
                 provider = LocationManager.NETWORK_PROVIDER;

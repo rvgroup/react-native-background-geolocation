@@ -95,7 +95,7 @@ public class LocationWorker extends ListenableWorker {
             // Serialize the callback with stop/start and reject stale generations.
             boolean delivered = LocationWorkerManager.complete(getApplicationContext(), generation, () -> {
                 if (location != null) {
-                    LocationServiceImpl.broadcastLocation(getApplicationContext(),
+                    LocationServiceImpl.deliverWorkerLocation(getApplicationContext(),
                             new BackgroundLocation(Config.WORKER_PROVIDER, location));
                 }
             }, scheduleNext);

@@ -121,7 +121,8 @@ public class SQLiteConfigurationDAO implements ConfigurationDAO {
     config.setUrl(c.getString(c.getColumnIndex(ConfigurationEntry.COLUMN_NAME_URL)));
     config.setSyncUrl(c.getString(c.getColumnIndex(ConfigurationEntry.COLUMN_NAME_SYNC_URL)));
     config.setSyncThreshold(c.getInt(c.getColumnIndex(ConfigurationEntry.COLUMN_NAME_SYNC_THRESHOLD)));
-    config.setHttpHeaders(new JSONObject(c.getString(c.getColumnIndex(ConfigurationEntry.COLUMN_NAME_HEADERS))));
+    String headersJson = c.getString(c.getColumnIndex(ConfigurationEntry.COLUMN_NAME_HEADERS));
+    config.setHttpHeaders(headersJson != null && !headersJson.isEmpty() ? new JSONObject(headersJson) : new JSONObject());
     config.setMaxLocations(c.getInt(c.getColumnIndex(ConfigurationEntry.COLUMN_NAME_MAX_LOCATIONS)));
     config.setTemplate(LocationTemplateFactory.fromJSONString(c.getString(c.getColumnIndex(ConfigurationEntry.COLUMN_NAME_TEMPLATE))));
     config.setIsStarted( (c.getInt(c.getColumnIndex(ConfigurationEntry.COLUMN_NAME_IS_STARTED)) == 1) ? true : false );
@@ -135,17 +136,17 @@ public class SQLiteConfigurationDAO implements ConfigurationDAO {
     values.put(ConfigurationEntry.COLUMN_NAME_RADIUS, config.getStationaryRadius());
     values.put(ConfigurationEntry.COLUMN_NAME_DISTANCE_FILTER, config.getDistanceFilter());
     values.put(ConfigurationEntry.COLUMN_NAME_DESIRED_ACCURACY, config.getDesiredAccuracy());
-    values.put(ConfigurationEntry.COLUMN_NAME_DEBUG, (config.isDebugging() == true) ? 1 : 0);
+    values.put(ConfigurationEntry.COLUMN_NAME_DEBUG, Boolean.TRUE.equals(config.isDebugging()) ? 1 : 0);
     values.put(ConfigurationEntry.COLUMN_NAME_NOTIF_TITLE, config.getNotificationTitle());
     values.put(ConfigurationEntry.COLUMN_NAME_NOTIF_TEXT, config.getNotificationText());
     values.put(ConfigurationEntry.COLUMN_NAME_NOTIF_ICON_SMALL, config.getSmallNotificationIcon());
     values.put(ConfigurationEntry.COLUMN_NAME_NOTIF_ICON_LARGE, config.getLargeNotificationIcon());
     values.put(ConfigurationEntry.COLUMN_NAME_NOTIF_COLOR, config.getNotificationIconColor());
-    values.put(ConfigurationEntry.COLUMN_NAME_STOP_TERMINATE, (config.getStopOnTerminate() == true) ? 1 : 0);
-    values.put(ConfigurationEntry.COLUMN_NAME_STOP_ON_STILL, (config.getStopOnStillActivity() == true) ? 1 : 0);
-    values.put(ConfigurationEntry.COLUMN_NAME_START_BOOT, (config.getStartOnBoot() == true) ? 1 : 0);
-    values.put(ConfigurationEntry.COLUMN_NAME_START_FOREGROUND, (config.getStartForeground() == true) ? 1 : 0);
-    values.put(ConfigurationEntry.COLUMN_NAME_NOTIFICATIONS_ENABLED, (config.getNotificationsEnabled() == true) ? 1 : 0);
+    values.put(ConfigurationEntry.COLUMN_NAME_STOP_TERMINATE, Boolean.TRUE.equals(config.getStopOnTerminate()) ? 1 : 0);
+    values.put(ConfigurationEntry.COLUMN_NAME_STOP_ON_STILL, Boolean.TRUE.equals(config.getStopOnStillActivity()) ? 1 : 0);
+    values.put(ConfigurationEntry.COLUMN_NAME_START_BOOT, Boolean.TRUE.equals(config.getStartOnBoot()) ? 1 : 0);
+    values.put(ConfigurationEntry.COLUMN_NAME_START_FOREGROUND, Boolean.TRUE.equals(config.getStartForeground()) ? 1 : 0);
+    values.put(ConfigurationEntry.COLUMN_NAME_NOTIFICATIONS_ENABLED, Boolean.TRUE.equals(config.getNotificationsEnabled()) ? 1 : 0);
     values.put(ConfigurationEntry.COLUMN_NAME_LOCATION_PROVIDER, config.getLocationProvider());
     values.put(ConfigurationEntry.COLUMN_NAME_INTERVAL, config.getInterval());
     values.put(ConfigurationEntry.COLUMN_NAME_FASTEST_INTERVAL, config.getFastestInterval());
@@ -156,7 +157,7 @@ public class SQLiteConfigurationDAO implements ConfigurationDAO {
     values.put(ConfigurationEntry.COLUMN_NAME_HEADERS, new JSONObject(config.getHttpHeaders()).toString());
     values.put(ConfigurationEntry.COLUMN_NAME_MAX_LOCATIONS, config.getMaxLocations());
     values.put(ConfigurationEntry.COLUMN_NAME_TEMPLATE, config.hasTemplate() ? config.getTemplate().toString() : null);
-    values.put(ConfigurationEntry.COLUMN_NAME_IS_STARTED, (config.getIsStarted() == true) ? 1 : 0);
+    values.put(ConfigurationEntry.COLUMN_NAME_IS_STARTED, Boolean.TRUE.equals(config.getIsStarted()) ? 1 : 0);
 
     return values;
   }

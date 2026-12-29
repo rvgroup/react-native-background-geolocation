@@ -50,4 +50,20 @@ public class LocationServiceProxyTest {
         proxy.executeProviderCommand(1, 0);
         assertTrue(context.startedServices.isEmpty());
     }
+
+    @Test
+    public void stopAfterStartSendsStopIntentEvenBeforeServiceReportsStarted() {
+        Application app = RuntimeEnvironment.getApplication();
+        RecordingContext context = new RecordingContext(app);
+        LocationServiceProxy proxy = new LocationServiceProxy(context);
+
+        proxy.start();
+        proxy.stop();
+
+        assertEquals(2, context.startedServices.size());
+        assertEquals(CommandId.START,
+                LocationServiceIntentBuilder.getCommand(context.startedServices.get(0)).getId());
+        assertEquals(CommandId.STOP,
+                LocationServiceIntentBuilder.getCommand(context.startedServices.get(1)).getId());
+    }
 }

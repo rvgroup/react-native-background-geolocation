@@ -96,6 +96,8 @@ static NSString * const Domain = @"com.marianhello";
 {
     for (CLLocation *location in locations) {
         MAURLocation *bgloc = [MAURLocation fromCLLocation:location];
+        bgloc.provider = @"gps";
+        bgloc.locationProvider = @(RAW_PROVIDER);
         [self.delegate onLocationChanged:bgloc];
     }
 }
@@ -118,6 +120,9 @@ static NSString * const Domain = @"com.marianhello";
 - (void) onDestroy {
     DDLogInfo(@"Destroying %@ ", TAG);
     [self onStop:nil];
+    if (locationManager.delegate == self) {
+        locationManager.delegate = nil;
+    }
 }
 
 - (void) dealloc

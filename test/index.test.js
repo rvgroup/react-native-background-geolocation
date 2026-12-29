@@ -256,3 +256,34 @@ test('getStationaryLocationAsync normalizes missing and null values to null', as
   nativeOverrides['getStationaryLocation:impl'] = success => success(null);
   assert.strictEqual(await BackgroundGeolocation.getStationaryLocationAsync(), null);
 });
+
+test('startAsync rejects immediately when authorization is denied', async () => {
+  nativeOverrides.start = () => {
+    setImmediate(() => emit('authorization', BackgroundGeolocation.NOT_AUTHORIZED));
+    return undefined;
+  };
+
+  await assert.rejects(
+    BackgroundGeolocation.startAsync({ timeout: 5000 }),
+    error => error.code === BackgroundGeolocation.PERMISSION_DENIED,
+  );
+});
+
+test('checkStatus, getStationaryLocation, deleteLocation and switchMode return promises without callbacks', async () => {
+  const status = await BackgroundGeolocation.checkStatus();
+  assert.strictEqual(status.isRunning, false);
+
+  nativeOverrides['getStationaryLocation:impl'] = success => success(null);
+  assert.strictEqual(await BackgroundGeolocation.getStationaryLocation(), null);
+
+  await BackgroundGeolocation.deleteLocation(42);
+  assert.ok(nativeCalls.some(([name, args]) => name === 'deleteLocation' && args[0] === 42));
+
+  await BackgroundGeolocation.switchMode(BackgroundGeolocation.BACKGROUND_MODE);
+  assert.ok(nativeCalls.some(([name, args]) => name === 'switchMode' && args[0] === BackgroundGeolocation.BACKGROUND_MODE));
+});
+
+test('requestActivityRecognitionPermissionAsync resolves when native method is absent', async () => {
+  nativeOverrides.requestActivityRecognitionPermission = undefined;
+  await BackgroundGeolocation.requestActivityRecognitionPermissionAsync();
+});

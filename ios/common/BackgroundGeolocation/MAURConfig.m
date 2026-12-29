@@ -57,7 +57,7 @@
     if (isNotNull(config[@"activityType"])) {
         instance.activityType = config[@"activityType"];
     }
-    if (isNull(config[@"activitiesInterval"])) {
+    if (isNotNull(config[@"activitiesInterval"])) {
         instance.activitiesInterval = config[@"activitiesInterval"];
     }
     if (isNotNull(config[@"stopOnTerminate"])) {
@@ -73,7 +73,11 @@
         instance.syncThreshold = config[@"syncThreshold"];
     }
     if (config[@"httpHeaders"] != nil) {
-        instance.httpHeaders = config[@"httpHeaders"];
+        if ([config[@"httpHeaders"] isKindOfClass:[NSDictionary class]]) {
+            instance.httpHeaders = [config[@"httpHeaders"] mutableCopy];
+        } else if (config[@"httpHeaders"] == (id)[NSNull null]) {
+            instance.httpHeaders = [[NSMutableDictionary alloc] init];
+        }
     }
     if (isNotNull(config[@"saveBatteryOnBackground"])) {
         instance._saveBatteryOnBackground = config[@"saveBatteryOnBackground"];
@@ -362,13 +366,16 @@
 
 - (CLActivityType) decodeActivityType
 {
-    if ([activityType caseInsensitiveCompare:@"AutomotiveNavigation"]) {
+    if (activityType == nil) {
+        return CLActivityTypeOther;
+    }
+    if ([activityType caseInsensitiveCompare:@"AutomotiveNavigation"] == NSOrderedSame) {
         return CLActivityTypeAutomotiveNavigation;
     }
-    if ([activityType caseInsensitiveCompare:@"OtherNavigation"]) {
+    if ([activityType caseInsensitiveCompare:@"OtherNavigation"] == NSOrderedSame) {
         return CLActivityTypeOtherNavigation;
     }
-    if ([activityType caseInsensitiveCompare:@"Fitness"]) {
+    if ([activityType caseInsensitiveCompare:@"Fitness"] == NSOrderedSame) {
         return CLActivityTypeFitness;
     }
 

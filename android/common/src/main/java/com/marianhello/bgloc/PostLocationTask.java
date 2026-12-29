@@ -67,29 +67,50 @@ public class PostLocationTask {
     }
 
     public void clearQueue() {
-        mExecutor.execute(new Runnable() {
-            @Override
-            public void run() {
-                mLocationDAO.deleteUnpostedLocations();
-            }
-        });
+        try {
+            mExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    mLocationDAO.deleteUnpostedLocations();
+                }
+            });
+        } catch (RejectedExecutionException ex) {
+            logger.warn("PostLocationTask executor is shut down; unable to clear queue");
+        }
     }
 
-    public void add(final BackgroundLocation location) {
+    /**
+     * Persist the location synchronously so its database row id is populated on
+     * {@code location} before broadcasting or starting a headless task.
+     */
+    public long persist(final BackgroundLocation location) {
         if (mConfig == null) {
-            logger.warn("PostLocationTask has no config. Did you called setConfig? Skipping location.");
-            return;
+            logger.warn("PostLocationTask has no config. Did you call setConfig? Skipping persistence.");
+            return -1;
         }
 
         Integer maxLocations = mConfig.getMaxLocations();
         long locationId = maxLocations != null
                 ? mLocationDAO.persistLocation(location, maxLocations)
                 : mLocationDAO.persistLocation(location);
-        location.setLocationId(locationId);
-        if (locationId < 0) {
+        if (locationId >= 0) {
+            location.setLocationId(locationId);
+        } else {
             logger.warn("Location was not stored (maxLocations={}). Continuing without persistence.", maxLocations);
         }
+        return locationId;
+    }
 
+    /**
+     * Queue an already-persisted location for background HTTP posting / sync.
+     */
+    public void enqueue(final BackgroundLocation location) {
+        if (mConfig == null) {
+            logger.warn("PostLocationTask has no config. Did you call setConfig? Skipping post.");
+            return;
+        }
+
+        final long locationId = location.getLocationId() != null ? location.getLocationId() : -1;
         try {
             mExecutor.execute(new Runnable() {
                 @Override
@@ -98,8 +119,20 @@ public class PostLocationTask {
                 }
             });
         } catch (RejectedExecutionException ex) {
-            mLocationDAO.updateLocationForSync(locationId);
+            if (locationId >= 0) {
+                mLocationDAO.updateLocationForSync(locationId);
+            }
         }
+    }
+
+    public void add(final BackgroundLocation location) {
+        if (mConfig == null) {
+            logger.warn("PostLocationTask has no config. Did you called setConfig? Skipping location.");
+            return;
+        }
+
+        persist(location);
+        enqueue(location);
     }
 
     public void shutdown() {
@@ -119,24 +152,31 @@ public class PostLocationTask {
     }
 
     private void post(final BackgroundLocation location) {
-        long locationId = location.getLocationId();
+        Long idObj = location.getLocationId();
+        long locationId = idObj != null ? idObj : -1;
+        Config config = mConfig;
+        if (config == null) {
+            return;
+        }
 
-        if (mHasConnectivity && mConfig.hasValidUrl()) {
+        if (mHasConnectivity && config.hasValidUrl()) {
             if (postLocation(location)) {
-                mLocationDAO.deleteLocationById(locationId);
+                if (locationId >= 0) {
+                    mLocationDAO.deleteLocationById(locationId);
+                }
 
                 return; // if posted successfully do nothing more
-            } else {
+            } else if (locationId >= 0) {
                 mLocationDAO.updateLocationForSync(locationId);
             }
-        } else {
+        } else if (locationId >= 0) {
             mLocationDAO.updateLocationForSync(locationId);
         }
 
-        if (mConfig.hasValidSyncUrl()) {
+        if (config.hasValidSyncUrl()) {
             long syncLocationsCount = mLocationDAO.getLocationsForSyncCount(System.currentTimeMillis());
-            if (syncLocationsCount >= mConfig.getSyncThreshold()) {
-                logger.debug("Attempt to sync locations: {} threshold: {}", syncLocationsCount, mConfig.getSyncThreshold());
+            if (syncLocationsCount >= config.getSyncThreshold()) {
+                logger.debug("Attempt to sync locations: {} threshold: {}", syncLocationsCount, config.getSyncThreshold());
                 mTaskListener.onSyncRequested();
             }
         }

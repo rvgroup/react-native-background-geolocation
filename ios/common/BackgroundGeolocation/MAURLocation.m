@@ -19,8 +19,9 @@ enum {
 + (instancetype) map:(MAURLocation*)location;
 @end
 
-@implementation MAURLocationMapper
-MAURLocation* _location;
+@implementation MAURLocationMapper {
+    MAURLocation *_location;
+}
 
 - (id) mapValue:(id)value
 {
@@ -62,7 +63,7 @@ MAURLocation* _location;
 + (instancetype) map:(MAURLocation*)location
 {
     MAURLocationMapper *instance = [[MAURLocationMapper alloc] init];
-    _location = location;
+    instance->_location = location;
     return instance;
 }
 @end
@@ -310,13 +311,13 @@ MAURLocation* _location;
 
 - (BOOL) hasAccuracy
 {
-    if (accuracy == nil || accuracy < 0) return NO;
+    if (accuracy == nil || [accuracy doubleValue] < 0) return NO;
     return YES;
 }
 
 - (BOOL) hasTime
 {
-    if (time != nil && [time timeIntervalSinceNow] > MAX_SECONDS_FROM_NOW) return NO;
+    if (time == nil || [time timeIntervalSinceNow] > MAX_SECONDS_FROM_NOW) return NO;
     return YES;
 }
 

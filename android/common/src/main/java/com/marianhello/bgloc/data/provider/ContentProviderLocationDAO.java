@@ -53,8 +53,10 @@ public class ContentProviderLocationDAO implements LocationDAO {
                     whereArgs,
                     LocationEntry.COLUMN_NAME_TIME + " ASC"
             );
-            while (cursor.moveToNext()) {
-                locations.add(BackgroundLocation.fromCursor(cursor));
+            if (cursor != null) {
+                while (cursor.moveToNext()) {
+                    locations.add(BackgroundLocation.fromCursor(cursor));
+                }
             }
         } finally {
             if (cursor != null) {
@@ -91,10 +93,12 @@ public class ContentProviderLocationDAO implements LocationDAO {
                     null,
                     null
             );
-            while (cursor.moveToNext()) {
-                location = BackgroundLocation.fromCursor(cursor);
-                if (!cursor.isLast()) {
-                    throw new RuntimeException("Location " + id + " is not unique");
+            if (cursor != null) {
+                while (cursor.moveToNext()) {
+                    location = BackgroundLocation.fromCursor(cursor);
+                    if (!cursor.isLast()) {
+                        throw new RuntimeException("Location " + id + " is not unique");
+                    }
                 }
             }
         } finally {
@@ -108,17 +112,21 @@ public class ContentProviderLocationDAO implements LocationDAO {
     }
 
     public int getLocationsCount() {
-        Cursor cursor = mResolver.query(
-                mContentUri,
-                null,
-                null,
-                null,
-                ""
-        );
-
-        int count = cursor.getCount();
-        cursor.close();
-        return count;
+        Cursor cursor = null;
+        try {
+            cursor = mResolver.query(
+                    mContentUri,
+                    null,
+                    null,
+                    null,
+                    ""
+            );
+            return cursor != null ? cursor.getCount() : 0;
+        } finally {
+            if (cursor != null) {
+                cursor.close();
+            }
+        }
     }
 
     @Override
@@ -143,10 +151,12 @@ public class ContentProviderLocationDAO implements LocationDAO {
                     null
                     );
 
-            while (cursor.moveToNext()) {
-                location = BackgroundLocation.fromCursor(cursor);
-                if (!cursor.isLast()) {
-                    throw new RuntimeException("Expected single location");
+            if (cursor != null) {
+                while (cursor.moveToNext()) {
+                    location = BackgroundLocation.fromCursor(cursor);
+                    if (!cursor.isLast()) {
+                        throw new RuntimeException("Expected single location");
+                    }
                 }
             }
         } finally {
@@ -181,10 +191,12 @@ public class ContentProviderLocationDAO implements LocationDAO {
                     null
             );
 
-            while (cursor.moveToNext()) {
-                location = BackgroundLocation.fromCursor(cursor);
-                if (!cursor.isLast()) {
-                    throw new RuntimeException("Expected single location");
+            if (cursor != null) {
+                while (cursor.moveToNext()) {
+                    location = BackgroundLocation.fromCursor(cursor);
+                    if (!cursor.isLast()) {
+                        throw new RuntimeException("Expected single location");
+                    }
                 }
             }
         } finally {
@@ -201,16 +213,20 @@ public class ContentProviderLocationDAO implements LocationDAO {
         String whereClause = SQLiteLocationContract.LocationEntry.COLUMN_NAME_STATUS + " = ?";
         String[] whereArgs = { String.valueOf(BackgroundLocation.POST_PENDING) };
 
-        Cursor cursor = mResolver.query(
-                mContentUri,
-                null,
-                whereClause,
-                whereArgs,
-                null);
-
-        int count = cursor.getCount();
-        cursor.close();
-        return count;
+        Cursor cursor = null;
+        try {
+            cursor = mResolver.query(
+                    mContentUri,
+                    null,
+                    whereClause,
+                    whereArgs,
+                    null);
+            return cursor != null ? cursor.getCount() : 0;
+        } finally {
+            if (cursor != null) {
+                cursor.close();
+            }
+        }
     }
 
     @Override
@@ -225,16 +241,20 @@ public class ContentProviderLocationDAO implements LocationDAO {
                 String.valueOf(millisSinceLastBatch)
         };
 
-        Cursor cursor = mResolver.query(
-                mContentUri,
-                null,
-                whereClause,
-                whereArgs,
-                null);
-
-        int count = cursor.getCount();
-        cursor.close();
-        return count;
+        Cursor cursor = null;
+        try {
+            cursor = mResolver.query(
+                    mContentUri,
+                    null,
+                    whereClause,
+                    whereArgs,
+                    null);
+            return cursor != null ? cursor.getCount() : 0;
+        } finally {
+            if (cursor != null) {
+                cursor.close();
+            }
+        }
     }
 
     public Uri getOldestLocationUri() {
@@ -255,8 +275,10 @@ public class ContentProviderLocationDAO implements LocationDAO {
                     null
             );
 
-            cursor.moveToFirst();
-            return LocationContentProvider.buildUriWithId(mAuthority, cursor.getLong(0));
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
+                return LocationContentProvider.buildUriWithId(mAuthority, cursor.getLong(0));
+            }
+            return null;
         } finally {
             if (cursor != null) {
                 cursor.close();

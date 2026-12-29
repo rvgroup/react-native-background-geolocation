@@ -79,18 +79,30 @@ static id _sharedInstance;
 /**
  Returns the current state of location services for this app, based on the system settings and user authorization status.
  */
++ (CLAuthorizationStatus)currentAuthorizationStatus
+{
+    if (@available(iOS 14.0, *)) {
+        return [INTULocationManager sharedInstance].locationManager.authorizationStatus;
+    }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    return [CLLocationManager authorizationStatus];
+#pragma clang diagnostic pop
+}
+
 + (INTULocationServicesState)locationServicesState
 {
     if ([CLLocationManager locationServicesEnabled] == NO) {
         return INTULocationServicesStateDisabled;
     }
-    else if ([CLLocationManager authorizationStatus] == kCLAuthorizationStatusNotDetermined) {
+    CLAuthorizationStatus status = [self currentAuthorizationStatus];
+    if (status == kCLAuthorizationStatusNotDetermined) {
         return INTULocationServicesStateNotDetermined;
     }
-    else if ([CLLocationManager authorizationStatus] == kCLAuthorizationStatusDenied) {
+    else if (status == kCLAuthorizationStatusDenied) {
         return INTULocationServicesStateDenied;
     }
-    else if ([CLLocationManager authorizationStatus] == kCLAuthorizationStatusRestricted) {
+    else if (status == kCLAuthorizationStatusRestricted) {
         return INTULocationServicesStateRestricted;
     }
     
@@ -208,7 +220,7 @@ static id _sharedInstance;
     locationRequest.timeout = timeout;
     locationRequest.block = block;
     
-    BOOL deferTimeout = delayUntilAuthorized && ([CLLocationManager authorizationStatus] == kCLAuthorizationStatusNotDetermined);
+    BOOL deferTimeout = delayUntilAuthorized && ([INTULocationManager currentAuthorizationStatus] == kCLAuthorizationStatusNotDetermined);
     if (!deferTimeout) {
         [locationRequest startTimeoutTimerIfNeeded];
     }
@@ -462,7 +474,7 @@ static id _sharedInstance;
     
     double iOSVersion = floor(NSFoundationVersionNumber);
     BOOL isiOSVersion7to10 = iOSVersion > NSFoundationVersionNumber_iOS_7_1 && iOSVersion <= NSFoundationVersionNumber10_11_Max;
-    if ([CLLocationManager authorizationStatus] == kCLAuthorizationStatusNotDetermined) {
+    if ([INTULocationManager currentAuthorizationStatus] == kCLAuthorizationStatusNotDetermined) {
         if (isiOSVersion7to10) {
             BOOL hasAlwaysKey = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"NSLocationAlwaysUsageDescription"] != nil;
             BOOL hasWhenInUseKey = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"NSLocationWhenInUseUsageDescription"] != nil;
@@ -985,6 +997,21 @@ BOOL INTUCLHeadingIsIsValid(CLHeading *heading)
 }
 
 - (void)locationManager:(CLLocationManager *)manager didChangeAuthorizationStatus:(CLAuthorizationStatus)status
+{
+    if (@available(iOS 14.0, *)) {
+        return;
+    }
+    [self handleAuthorizationStatusChange:status];
+}
+
+- (void)locationManagerDidChangeAuthorization:(CLLocationManager *)manager
+{
+    if (@available(iOS 14.0, *)) {
+        [self handleAuthorizationStatusChange:manager.authorizationStatus];
+    }
+}
+
+- (void)handleAuthorizationStatusChange:(CLAuthorizationStatus)status
 {
     if (status == kCLAuthorizationStatusDenied || status == kCLAuthorizationStatusRestricted) {
         // Clear out any active location requests (which will execute the blocks with a status that reflects

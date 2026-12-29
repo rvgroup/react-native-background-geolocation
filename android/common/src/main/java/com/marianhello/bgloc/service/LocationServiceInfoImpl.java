@@ -31,8 +31,15 @@ public class LocationServiceInfoImpl implements LocationServiceInfo {
     public ActivityManager.RunningServiceInfo getRunningServiceInfo() {
         String serviceName = LocationServiceImpl.class.getName();
         ActivityManager manager = (ActivityManager) mContext.getSystemService(Context.ACTIVITY_SERVICE);
-        for (ActivityManager.RunningServiceInfo info : manager.getRunningServices(Integer.MAX_VALUE)) {
-            if (serviceName.equals(info.service.getClassName())) {
+        if (manager == null) {
+            return null;
+        }
+        java.util.List<ActivityManager.RunningServiceInfo> runningServices = manager.getRunningServices(Integer.MAX_VALUE);
+        if (runningServices == null) {
+            return null;
+        }
+        for (ActivityManager.RunningServiceInfo info : runningServices) {
+            if (info != null && info.service != null && serviceName.equals(info.service.getClassName())) {
                 return info;
             }
         }

@@ -19,11 +19,13 @@
 - (id) init NS_UNAVAILABLE;
 - (NSArray<MAURLocation*>*) getAllLocations;
 - (NSArray<MAURLocation*>*) getLocationsForSync;
+- (NSArray<MAURLocation*>*) peekLocationsForSync;
 - (NSArray<MAURLocation*>*) getValidLocations;
 - (NSNumber*) getLocationsForSyncCount;
 - (NSNumber*) persistLocation:(MAURLocation*)location;
 - (NSNumber*) persistLocation:(MAURLocation*)location limitRows:(NSInteger)maxRows;
 - (BOOL) deleteLocation:(NSNumber*)locationId error:(NSError * __autoreleasing *)outError;
+- (BOOL) deleteLocationsByIds:(NSArray<NSNumber*>*)locationIds;
 - (BOOL) deleteAllLocations:(NSError * __autoreleasing *)outError;
 - (BOOL) clearDatabase;
 - (NSString*) getDatabaseName;

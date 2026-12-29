@@ -27,6 +27,8 @@
 @property (nonatomic, weak) MAURConfig * _Nullable config;
 @property (nonatomic, weak) id<MAURPostLocationTaskDelegate> _Nullable delegate;
 
+- (MAURLocation * _Nullable) persistLocation:(MAURLocation * _Nonnull)location;
+- (void) enqueue:(MAURLocation * _Nonnull)location;
 - (void) add:(MAURLocation * _Nonnull)location;
 - (void) start;
 - (void) stop;

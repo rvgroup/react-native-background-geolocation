@@ -321,6 +321,10 @@ public class BackgroundGeolocationModule extends ReactContextBaseJavaModule impl
 
     @ReactMethod
     public void deleteLocation(final Integer locationId, final Callback success, Callback error) {
+        if (locationId == null) {
+            invokeCallback(error, ErrorMap.from("locationId must be provided", PluginException.SERVICE_ERROR));
+            return;
+        }
         runOnBackgroundThread(new Runnable() {
             public void run() {
                 facade.deleteLocation(locationId.longValue());
@@ -344,9 +348,12 @@ public class BackgroundGeolocationModule extends ReactContextBaseJavaModule impl
       runOnBackgroundThread(locationExecutor, new Runnable() {
         public void run() {
           try {
-              int timeout = options.hasKey("timeout") ? options.getInt("timeout") : Integer.MAX_VALUE;
-              long maximumAge = options.hasKey("maximumAge") ? options.getInt("maximumAge") : Long.MAX_VALUE;
-              boolean enableHighAccuracy = options.hasKey("enableHighAccuracy") && options.getBoolean("enableHighAccuracy");
+              int timeout = options != null && options.hasKey("timeout") && !options.isNull("timeout")
+                      ? options.getInt("timeout") : Integer.MAX_VALUE;
+              long maximumAge = options != null && options.hasKey("maximumAge") && !options.isNull("maximumAge")
+                      ? (long) options.getDouble("maximumAge") : Long.MAX_VALUE;
+              boolean enableHighAccuracy = options != null && options.hasKey("enableHighAccuracy")
+                      && !options.isNull("enableHighAccuracy") && options.getBoolean("enableHighAccuracy");
 
               BackgroundLocation location = facade.getCurrentLocation(timeout, maximumAge, enableHighAccuracy);
                invokeCallback(success, LocationMapper.toWriteableMap(location));
@@ -420,9 +427,13 @@ public class BackgroundGeolocationModule extends ReactContextBaseJavaModule impl
     }
 
     @ReactMethod
-    public void forceSync(Callback success, Callback error) {
-        facade.forceSync();
-        invokeCallback(success);
+    public void forceSync(final Callback success, final Callback error) {
+        runOnBackgroundThread(new Runnable() {
+            public void run() {
+                facade.forceSync();
+                invokeCallback(success);
+            }
+        }, error);
     }
 
     private void sendEvent(String eventName, Object params) {

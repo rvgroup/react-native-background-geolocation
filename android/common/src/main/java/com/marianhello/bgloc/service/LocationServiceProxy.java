@@ -12,6 +12,7 @@ import com.marianhello.bgloc.Config;
 public class LocationServiceProxy implements LocationService, LocationServiceInfo {
     private final Context mContext;
     private final LocationServiceIntentBuilder mIntentBuilder;
+    private volatile boolean mStartRequested = false;
 
     public LocationServiceProxy(Context context) {
         mContext = context;
@@ -83,6 +84,7 @@ public class LocationServiceProxy implements LocationService, LocationServiceInf
 
     @Override
     public void start() {
+        mStartRequested = true;
         Intent intent = mIntentBuilder.setCommand(CommandId.START).build();
 //        intent.addFlags(Intent.FLAG_FROM_BACKGROUND);
         // start service to keep service running even if no clients are bound to it
@@ -91,6 +93,7 @@ public class LocationServiceProxy implements LocationService, LocationServiceInf
 
     @Override
     public void startForegroundService() {
+        mStartRequested = true;
         Intent intent = mIntentBuilder.setCommand(CommandId.START_FOREGROUND_SERVICE).build();
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -105,7 +108,9 @@ public class LocationServiceProxy implements LocationService, LocationServiceInf
 
     @Override
     public void stop() {
-        if (!isStarted()) { return; }
+        boolean shouldSendStop = mStartRequested || LocationServiceImpl.isRunning() || isStarted();
+        mStartRequested = false;
+        if (!shouldSendStop) { return; }
 
         Intent intent = mIntentBuilder.setCommand(CommandId.STOP).build();
         executeIntentCommand(intent, false);

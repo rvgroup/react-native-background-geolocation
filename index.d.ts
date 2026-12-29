@@ -305,6 +305,9 @@ export interface Location {
   /** Bearing in degrees, when available. */
   bearing?: number;
 
+  /** @deprecated Alias for bearing emitted on iOS. */
+  heading?: number;
+
   /** Stationary region radius, when reported. */
   radius?: number;
 
@@ -516,6 +519,7 @@ export interface BackgroundGeolocationPlugin {
   /** Stop background geolocation. */
   stop(): void;
 
+  checkStatus(): Promise<ServiceStatus>;
   checkStatus(
     success: (status: ServiceStatus) => void,
     fail?: (error: BackgroundGeolocationError) => void,
@@ -527,6 +531,7 @@ export interface BackgroundGeolocationPlugin {
   /** Show system location settings. (Android only) */
   showLocationSettings(): void;
 
+  getStationaryLocation(): Promise<StationaryLocation | null>;
   getStationaryLocation(
     success: (location: StationaryLocation | null) => void,
     fail?: (error: BackgroundGeolocationError) => void,
@@ -551,6 +556,7 @@ export interface BackgroundGeolocationPlugin {
     fail?: (error: BackgroundGeolocationError) => void,
   ): void;
 
+  deleteLocation(locationId: number): Promise<void>;
   deleteLocation(
     locationId: number,
     success?: () => void,
@@ -563,6 +569,7 @@ export interface BackgroundGeolocationPlugin {
     fail?: (error: BackgroundGeolocationError) => void,
   ): void;
 
+  switchMode(modeId: ServiceMode): Promise<void>;
   switchMode(
     modeId: ServiceMode,
     success?: () => void,

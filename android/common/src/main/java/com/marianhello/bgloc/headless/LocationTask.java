@@ -3,6 +3,7 @@ package com.marianhello.bgloc.headless;
 import android.os.Bundle;
 
 import com.marianhello.bgloc.data.BackgroundLocation;
+import com.marianhello.utils.Convert;
 
 import org.json.JSONException;
 
@@ -23,10 +24,13 @@ public abstract class LocationTask extends Task {
         Bundle bundle = new Bundle();
         Bundle params = new Bundle();
 
+        Long locationId = mLocation.getLocationId();
+        if (locationId != null) params.putInt("id", Convert.safeLongToInt(locationId));
         params.putString("provider", mLocation.getProvider());
         Integer locationProvider = mLocation.getLocationProvider();
         if (locationProvider != null) params.putInt("locationProvider", locationProvider);
-        params.putLong("time", mLocation.getTime());
+        params.putDouble("time", (double) mLocation.getTime());
+        params.putDouble("elapsedRealtimeNanos", (double) mLocation.getElapsedRealtimeNanos());
         params.putDouble("latitude", mLocation.getLatitude());
         params.putDouble("longitude", mLocation.getLongitude());
         if (mLocation.hasAccuracy()) params.putFloat("accuracy", mLocation.getAccuracy());

@@ -36,9 +36,7 @@ final class LocationServiceWatchdog {
             return false;
         }
 
-        Intent intent = LocationServiceIntentBuilder.getInstance(context)
-                .setCommand(CommandId.START_FOREGROUND_SERVICE)
-                .build();
+        Intent intent = LocationServiceIntentBuilder.createStartForegroundServiceIntent(context);
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

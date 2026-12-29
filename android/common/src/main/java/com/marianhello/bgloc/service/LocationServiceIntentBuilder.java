@@ -154,6 +154,15 @@ public class LocationServiceIntentBuilder {
         return getInstance(context).setCommand(CommandId.STOP).build();
     }
 
+    /**
+     * Build an intent that starts the tracking service in foreground mode.
+     * Used by boot/watchdog restarts so Android 8+ foreground-service
+     * promotion is always performed promptly.
+     */
+    public static Intent createStartForegroundServiceIntent(Context context) {
+        return getInstance(context).setCommand(CommandId.START_FOREGROUND_SERVICE).build();
+    }
+
     public LocationServiceIntentBuilder(Context context) {
         mContext = context;
     }

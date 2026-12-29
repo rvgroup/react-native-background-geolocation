@@ -14,6 +14,8 @@
 {
     NSURLSession *urlSession;
     NSMutableArray *tasks;
+    NSMutableDictionary<NSNumber *, NSArray<NSNumber *> *> *taskLocationIds;
+    NSMutableSet<NSNumber *> *inFlightLocationIds;
 }
 @end
 
@@ -22,8 +24,12 @@
 - (instancetype) init
 {
     if(!(self = [super init])) return nil;
-    
-    NSURLSessionConfiguration *conf = [NSURLSessionConfiguration backgroundSessionConfiguration:@"com.marianhello.session"];
+
+    tasks = [[NSMutableArray alloc] init];
+    taskLocationIds = [[NSMutableDictionary alloc] init];
+    inFlightLocationIds = [[NSMutableSet alloc] init];
+
+    NSURLSessionConfiguration *conf = [NSURLSessionConfiguration backgroundSessionConfigurationWithIdentifier:@"com.marianhello.session"];
     conf.allowsCellularAccess = YES;
     urlSession = [NSURLSession sessionWithConfiguration:conf delegate:self delegateQueue:[NSOperationQueue mainQueue]];
     
@@ -39,7 +45,7 @@
     [urlSession getTasksWithCompletionHandler:^(NSArray *dataTasks, NSArray *uploadTasks, NSArray *downloadTasks) {
         for(NSURLSessionUploadTask *task in uploadTasks) {
             DDLogInfo(@"Restored upload task %zu for %@", (unsigned long)task.taskIdentifier, task.originalRequest.URL);
-            [tasks addObject:task];
+            [self->tasks addObject:task];
             [task resume];
         }
         
@@ -49,7 +55,7 @@
 
 - (void)cancel
 {
-    for(NSURLSessionTask *task in tasks) {
+    for(NSURLSessionTask *task in [tasks copy]) {
         [task cancel];
     }
 }
@@ -57,42 +63,87 @@
 - (void) sync:(NSString * _Nonnull)url withTemplate:(id)locationTemplate withHttpHeaders:(NSMutableDictionary * _Nullable)httpHeaders
 {
     MAURSQLiteLocationDAO* locationDAO = [MAURSQLiteLocationDAO sharedInstance];
-    NSArray *locations = [locationDAO getLocationsForSync];
-    
+    NSArray<MAURLocation *> *pending = [locationDAO peekLocationsForSync];
+
+    NSMutableArray<MAURLocation *> *locations = [[NSMutableArray alloc] init];
+    NSMutableArray<NSNumber *> *batchIds = [[NSMutableArray alloc] init];
+    @synchronized (inFlightLocationIds) {
+        for (MAURLocation *location in pending) {
+            if (location.locationId != nil && ![inFlightLocationIds containsObject:location.locationId]) {
+                [locations addObject:location];
+                [batchIds addObject:location.locationId];
+                [inFlightLocationIds addObject:location.locationId];
+            }
+        }
+    }
+
+    if (locations.count == 0) {
+        DDLogDebug(@"Nothing to sync");
+        return;
+    }
+
     NSMutableArray *jsonArray = [[NSMutableArray alloc] initWithCapacity:[locations count]];
     for (MAURLocation *location in locations) {
         [jsonArray addObject:[location toResultFromTemplate:locationTemplate]];
     }
-    
+
     NSError *error = nil;
     NSData *jsonData = [NSJSONSerialization dataWithJSONObject:jsonArray options:0 error:&error];
-    
-    NSDateFormatter *dateFormatter = [[NSDateFormatter alloc] init];
-    dateFormatter.locale = [[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"];
-    dateFormatter.dateFormat = @"yyyyMMdd_HHmms";
-    dateFormatter.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
-    NSString *fileName = [NSString stringWithFormat:@"locations_%@.json", [dateFormatter stringFromDate:[NSDate date]]];
+    if (jsonData == nil) {
+        @synchronized (inFlightLocationIds) {
+            for (NSNumber *locId in batchIds) {
+                [inFlightLocationIds removeObject:locId];
+            }
+        }
+        DDLogError(@"Failed to serialize locations for sync: %@", error);
+        return;
+    }
+
+    NSString *fileName = [NSString stringWithFormat:@"locations_%@.json", [[NSUUID UUID] UUIDString]];
     NSURL *jsonUrl = [NSURL fileURLWithPath:[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0] stringByAppendingPathComponent:fileName]];
-    [jsonData writeToFile:jsonUrl.path atomically:NO];
+    if (![jsonData writeToFile:jsonUrl.path atomically:YES]) {
+        @synchronized (inFlightLocationIds) {
+            for (NSNumber *locId in batchIds) {
+                [inFlightLocationIds removeObject:locId];
+            }
+        }
+        DDLogError(@"Failed to write sync batch file: %@", jsonUrl.path);
+        return;
+    }
     uint64_t bytesTotalForThisFile = [[[NSFileManager defaultManager] attributesOfItemAtPath:jsonUrl.path error:nil] fileSize];
-    
-    NSMutableURLRequest *request = [[NSMutableURLRequest alloc] initWithURL:[NSURL URLWithString:url]];
+
+    NSURL *targetUrl = [NSURL URLWithString:url];
+    if (targetUrl == nil) {
+        [[NSFileManager defaultManager] removeItemAtURL:jsonUrl error:NULL];
+        @synchronized (inFlightLocationIds) {
+            for (NSNumber *locId in batchIds) {
+                [inFlightLocationIds removeObject:locId];
+            }
+        }
+        return;
+    }
+
+    NSMutableURLRequest *request = [[NSMutableURLRequest alloc] initWithURL:targetUrl];
     [request setHTTPMethod:@"POST"];
     [request setValue:[NSString stringWithFormat:@"%llu", bytesTotalForThisFile] forHTTPHeaderField:@"Content-Length"];
     [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
-    
+
     if (httpHeaders != nil) {
         for(id key in httpHeaders) {
             id value = [httpHeaders objectForKey:key];
-            [request addValue:value forHTTPHeaderField:key];
+            if ([key isKindOfClass:[NSString class]] && value != nil) {
+                [request setValue:[NSString stringWithFormat:@"%@", value] forHTTPHeaderField:key];
+            }
         }
     }
     NSURLSessionTask *task = [urlSession uploadTaskWithRequest:request fromFile:jsonUrl];
     task.taskDescription = fileName;
+    @synchronized (inFlightLocationIds) {
+        taskLocationIds[@(task.taskIdentifier)] = batchIds;
+    }
     [tasks addObject:task];
     DDLogInfo(@"Started upload for %@ as task %zu/%@/%@", jsonUrl.lastPathComponent, (unsigned long)task.taskIdentifier, task.taskDescription, task);
     [task resume];
-    
 }
 
 // http://stackoverflow.com/a/572623/48125
@@ -134,13 +185,31 @@ NSString *stringFromFileSize(unsigned long long theSize)
 #pragma mark -
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(nullable NSError *)error
 {
-    NSInteger statusCode = [(NSHTTPURLResponse *)task.response statusCode];
-    
+    NSInteger statusCode = [task.response isKindOfClass:[NSHTTPURLResponse class]]
+            ? [(NSHTTPURLResponse *)task.response statusCode]
+            : 0;
+    BOOL succeeded = (error == nil && statusCode >= 200 && statusCode < 300);
+
     DDLogInfo(@"Finished uploading task %zu %@: %@ %@, HTTP %ld", (unsigned long)[task taskIdentifier], task.originalRequest.URL, error ?: @"Success", task.response, (long)statusCode);
-    
+
     [tasks removeObject:task];
-    NSURL *fullPath = [NSURL fileURLWithPath:[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0] stringByAppendingPathComponent:task.taskDescription]];
-    [[NSFileManager defaultManager] removeItemAtURL:fullPath error:NULL];
+
+    NSArray<NSNumber *> *batchIds = nil;
+    @synchronized (inFlightLocationIds) {
+        batchIds = taskLocationIds[@(task.taskIdentifier)];
+        [taskLocationIds removeObjectForKey:@(task.taskIdentifier)];
+        for (NSNumber *locId in batchIds) {
+            [inFlightLocationIds removeObject:locId];
+        }
+    }
+    if (succeeded && batchIds.count > 0) {
+        [[MAURSQLiteLocationDAO sharedInstance] deleteLocationsByIds:batchIds];
+    }
+
+    if (task.taskDescription != nil) {
+        NSURL *fullPath = [NSURL fileURLWithPath:[NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0] stringByAppendingPathComponent:task.taskDescription]];
+        [[NSFileManager defaultManager] removeItemAtURL:fullPath error:NULL];
+    }
     
     if (statusCode == 285)
     {

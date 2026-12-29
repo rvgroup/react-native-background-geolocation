@@ -160,7 +160,7 @@ function addListener(event, callbackFn) {
  * @param {number} timeoutMs
  * @returns {Promise<void>}
  */
-function waitForEvent(event, action, timeoutMs) {
+function waitForEvent(event, action, timeoutMs, extraSubscriptions) {
   return new Promise((resolve, reject) => {
     let settled = false;
     let timer = null;
@@ -192,6 +192,13 @@ function waitForEvent(event, action, timeoutMs) {
       addListener(event, value => finish(null, value)),
       addListener('error', error => finish(error)),
     );
+
+    if (typeof extraSubscriptions === 'function') {
+      const extra = extraSubscriptions(finish);
+      if (Array.isArray(extra)) {
+        extra.forEach(subscription => subscriptions.push(subscription));
+      }
+    }
 
     if (timeoutMs > 0) {
       timer = setTimeout(
@@ -272,6 +279,12 @@ async function forceSyncAsync() {
 }
 
 async function requestActivityRecognitionPermissionAsync() {
+  if (Platform.OS !== 'android') {
+    return;
+  }
+  if (!nativeModule || typeof nativeModule.requestActivityRecognitionPermission !== 'function') {
+    return;
+  }
   await callNative('requestActivityRecognitionPermission', []);
 }
 
@@ -293,7 +306,20 @@ async function startAsync(options) {
   }
 
   try {
-    await waitForEvent('start', () => nativeModule.start(), timeout);
+    await waitForEvent(
+      'start',
+      () => nativeModule.start(),
+      timeout,
+      finish => [
+        addListener('authorization', authStatus => {
+          if (authStatus === NOT_AUTHORIZED) {
+            const error = new Error(`${TAG}: location permission denied`);
+            error.code = PERMISSION_DENIED;
+            finish(error);
+          }
+        }),
+      ],
+    );
   } catch (error) {
     // The service may have started between the status check and the timeout.
     const currentStatus = await checkStatusAsync().catch(() => null);
@@ -419,6 +445,9 @@ const BackgroundGeolocation = {
   },
 
   checkStatus: function(successFn, errorFn) {
+    if (typeof successFn !== 'function' && typeof errorFn !== 'function') {
+      return checkStatusAsync();
+    }
     successFn = successFn || emptyFn;
     errorFn = errorFn || defaultErrorHandler;
     if (!nativeModule) {
@@ -442,6 +471,9 @@ const BackgroundGeolocation = {
    * Returns the current stationary location, or null when unavailable.
    */
   getStationaryLocation: function(successFn, errorFn) {
+    if (typeof successFn !== 'function' && typeof errorFn !== 'function') {
+      return getStationaryLocationAsync();
+    }
     successFn = successFn || emptyFn;
     errorFn = errorFn || defaultErrorHandler;
     if (!nativeModule) {
@@ -492,6 +524,9 @@ const BackgroundGeolocation = {
   },
 
   deleteLocation: function(locationId, successFn, errorFn) {
+    if (typeof successFn !== 'function' && typeof errorFn !== 'function') {
+      return deleteLocationAsync(locationId);
+    }
     successFn = successFn || emptyFn;
     errorFn = errorFn || defaultErrorHandler;
     if (!nativeModule) {
@@ -515,6 +550,9 @@ const BackgroundGeolocation = {
   },
 
   switchMode: function(modeId, successFn, errorFn) {
+    if (typeof successFn !== 'function' && typeof errorFn !== 'function') {
+      return switchModeAsync(modeId);
+    }
     successFn = successFn || emptyFn;
     errorFn = errorFn || defaultErrorHandler;
     if (!nativeModule) {

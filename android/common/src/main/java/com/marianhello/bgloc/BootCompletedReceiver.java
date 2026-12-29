@@ -17,7 +17,7 @@ import android.util.Log;
 
 import com.marianhello.bgloc.data.ConfigurationDAO;
 import com.marianhello.bgloc.data.DAOFactory;
-import com.marianhello.bgloc.service.LocationServiceImpl;
+import com.marianhello.bgloc.service.LocationServiceIntentBuilder;
 import com.marianhello.bgloc.service.LocationWorkerManager;
 
 import org.json.JSONException;
@@ -47,9 +47,20 @@ public class BootCompletedReceiver extends BroadcastReceiver {
         Log.d(TAG, "Boot completed " + config.toString());
         Log.i(TAG, "Starting service after boot");
 
-        Intent locationServiceIntent = new Intent(context, LocationServiceImpl.class);
+        // Mark tracking as started so watchdog/sticky restarts stay consistent.
+        if (!Boolean.TRUE.equals(config.getIsStarted())) {
+            config.setIsStarted(true);
+            try {
+                dao.persistConfiguration(config);
+            } catch (Exception ex) {
+                Log.w(TAG, "Unable to persist started state after boot", ex);
+            }
+        }
+
+        LocationWorkerManager.ensureTracking(context);
+
+        Intent locationServiceIntent = LocationServiceIntentBuilder.createStartForegroundServiceIntent(context);
         locationServiceIntent.addFlags(Intent.FLAG_FROM_BACKGROUND);
-        locationServiceIntent.putExtra("config", config);
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -57,6 +68,7 @@ public class BootCompletedReceiver extends BroadcastReceiver {
             } else {
                 context.startService(locationServiceIntent);
             }
+            LocationWorkerManager.startWorker(context);
         } catch (Exception ex) {
             // Android 12+ and OEM power managers may reject a foreground
             // service start from BOOT_COMPLETED. Keep tracking through

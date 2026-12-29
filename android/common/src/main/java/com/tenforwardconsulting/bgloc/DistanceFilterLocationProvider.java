@@ -24,7 +24,12 @@ import android.location.Criteria;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.os.Build;
 import android.os.Bundle;
+
+import androidx.core.content.ContextCompat;
+import androidx.core.location.LocationManagerCompat;
+import androidx.core.os.CancellationSignal;
 
 import com.marianhello.bgloc.Config;
 import com.marianhello.bgloc.provider.AbstractLocationProvider;
@@ -72,6 +77,7 @@ public class DistanceFilterLocationProvider extends AbstractLocationProvider imp
 
     private LocationManager locationManager;
     private AlarmManager alarmManager;
+    private CancellationSignal stationaryPollCancellation;
 
     private boolean isStarted = false;
 
@@ -135,16 +141,34 @@ public class DistanceFilterLocationProvider extends AbstractLocationProvider imp
         }
 
         try {
-            locationManager.removeUpdates(this);
-            locationManager.removeProximityAlert(stationaryRegionPI);
+            if (stationaryPollCancellation != null) {
+                stationaryPollCancellation.cancel();
+                stationaryPollCancellation = null;
+            }
+            if (locationManager != null) {
+                locationManager.removeUpdates(this);
+                if (stationaryRegionPI != null) {
+                    locationManager.removeProximityAlert(stationaryRegionPI);
+                }
+            }
             if (alarmManager != null) {
-                alarmManager.cancel(stationaryAlarmPI);
-                alarmManager.cancel(stationaryLocationPollingPI);
+                if (stationaryAlarmPI != null) {
+                    alarmManager.cancel(stationaryAlarmPI);
+                }
+                if (stationaryLocationPollingPI != null) {
+                    alarmManager.cancel(stationaryLocationPollingPI);
+                }
             }
         } catch (SecurityException e) {
             //noop
         } finally {
             isStarted = false;
+            isMoving = false;
+            isAcquiringStationaryLocation = false;
+            isAcquiringSpeed = false;
+            locationAcquisitionAttempts = 0;
+            stationaryLocation = null;
+            lastLocation = null;
         }
     }
 
@@ -209,8 +233,12 @@ public class DistanceFilterLocationProvider extends AbstractLocationProvider imp
                 // Turn on each provider aggressively for a short period of time
                 List<String> matchingProviders = locationManager.getAllProviders();
                 for (String provider: matchingProviders) {
-                    if (provider != LocationManager.PASSIVE_PROVIDER) {
-                        locationManager.requestLocationUpdates(provider, 0, 0, this);
+                    if (!LocationManager.PASSIVE_PROVIDER.equals(provider)) {
+                        try {
+                            locationManager.requestLocationUpdates(provider, 0, 0, this);
+                        } catch (IllegalArgumentException ex) {
+                            logger.warn("Skipping unavailable provider {}: {}", provider, ex.getMessage());
+                        }
                     }
                 }
             } else {
@@ -218,11 +246,16 @@ public class DistanceFilterLocationProvider extends AbstractLocationProvider imp
                 if (provider == null && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
                     provider = LocationManager.GPS_PROVIDER;
                 }
+                if (provider == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                        && locationManager.isProviderEnabled(LocationManager.FUSED_PROVIDER)) {
+                    provider = LocationManager.FUSED_PROVIDER;
+                }
                 if (provider == null && locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
                     provider = LocationManager.NETWORK_PROVIDER;
                 }
                 if (provider != null) {
-                    locationManager.requestLocationUpdates(provider, mConfig.getInterval(), scaledDistanceFilter, this);
+                    int filter = scaledDistanceFilter != null ? scaledDistanceFilter : mConfig.getDistanceFilter();
+                    locationManager.requestLocationUpdates(provider, mConfig.getInterval(), filter, this);
                 } else {
                     logger.warn("No enabled location provider is available");
                 }
@@ -350,7 +383,7 @@ public class DistanceFilterLocationProvider extends AbstractLocationProvider imp
             }
             // Calculate latest distanceFilter, if it changed by 5 m/s, we'll reconfigure our pace.
             Integer newDistanceFilter = calculateDistanceFilter(location.getSpeed());
-            if (newDistanceFilter != scaledDistanceFilter.intValue()) {
+            if (scaledDistanceFilter == null || !newDistanceFilter.equals(scaledDistanceFilter)) {
                 logger.info("Updating distanceFilter: new={} old={}", newDistanceFilter, scaledDistanceFilter);
                 scaledDistanceFilter = newDistanceFilter;
                 setPace(true);
@@ -367,6 +400,9 @@ public class DistanceFilterLocationProvider extends AbstractLocationProvider imp
     }
 
     public void resetStationaryAlarm() {
+        if (alarmManager == null || stationaryAlarmPI == null) {
+            return;
+        }
         alarmManager.cancel(stationaryAlarmPI);
         alarmManager.set(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + STATIONARY_TIMEOUT, stationaryAlarmPI); // Millisec * Second * Minute
     }
@@ -432,6 +468,9 @@ public class DistanceFilterLocationProvider extends AbstractLocationProvider imp
     }
 
     public void startPollingStationaryLocation(long interval) {
+        if (alarmManager == null || stationaryLocationPollingPI == null) {
+            return;
+        }
         // proximity-alerts don't seem to work while suspended in latest Android 4.42 (works in 4.03).  Have to use AlarmManager to sample
         //  location at regular intervals with a one-shot.
         stationaryLocationPollingInterval = interval;
@@ -503,17 +542,46 @@ public class DistanceFilterLocationProvider extends AbstractLocationProvider imp
         @Override
         public void onReceive(Context context, Intent intent)
         {
+            if (!isStarted || locationManager == null) {
+                return;
+            }
             logger.info("Stationary location monitor fired");
             playDebugTone(Tone.DIALTONE);
 
-            criteria.setAccuracy(Criteria.ACCURACY_FINE);
-            criteria.setHorizontalAccuracy(Criteria.ACCURACY_HIGH);
-            criteria.setPowerRequirement(Criteria.POWER_HIGH);
+            String provider = null;
+            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                provider = LocationManager.GPS_PROVIDER;
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    && locationManager.isProviderEnabled(LocationManager.FUSED_PROVIDER)) {
+                provider = LocationManager.FUSED_PROVIDER;
+            } else if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                provider = LocationManager.NETWORK_PROVIDER;
+            }
+            if (provider == null) {
+                logger.warn("No enabled location provider available for stationary poll");
+                return;
+            }
 
+            if (stationaryPollCancellation != null) {
+                stationaryPollCancellation.cancel();
+            }
+            stationaryPollCancellation = new CancellationSignal();
             try {
-                locationManager.requestSingleUpdate(criteria, singleUpdatePI);
+                LocationManagerCompat.getCurrentLocation(
+                        locationManager,
+                        provider,
+                        stationaryPollCancellation,
+                        ContextCompat.getMainExecutor(mContext),
+                        location -> {
+                            if (location != null && isStarted) {
+                                logger.debug("Single location update: " + location.toString());
+                                onPollStationaryLocation(location);
+                            }
+                        });
             } catch (SecurityException e) {
                 logger.error("Security exception: {}", e.getMessage());
+            } catch (IllegalArgumentException e) {
+                logger.warn("Stationary poll provider unavailable: {}", e.getMessage());
             }
         }
     };

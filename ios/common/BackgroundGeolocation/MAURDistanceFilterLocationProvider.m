@@ -68,12 +68,15 @@ enum {
 - (void) onCreate {
     locationManager = [[CLLocationManager alloc] init];
 
-    if (SYSTEM_VERSION_GREATER_THAN_OR_EQUAL_TO(@"9.0")) {
-        DDLogDebug(@"%@ iOS9 detected", TAG);
-        locationManager.allowsBackgroundLocationUpdates = YES;
-    }
-    if (@available(iOS 11.0, *)) {
-        locationManager.showsBackgroundLocationIndicator = YES;
+    NSArray *backgroundModes = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"UIBackgroundModes"];
+    if ([backgroundModes containsObject:@"location"]) {
+        if (SYSTEM_VERSION_GREATER_THAN_OR_EQUAL_TO(@"9.0")) {
+            DDLogDebug(@"%@ iOS9 detected", TAG);
+            locationManager.allowsBackgroundLocationUpdates = YES;
+        }
+        if (@available(iOS 11.0, *)) {
+            locationManager.showsBackgroundLocationIndicator = YES;
+        }
     }
 
     locationManager.delegate = self;
@@ -226,6 +229,8 @@ enum {
     MAURLocation *bestLocation = nil;
     for (CLLocation *location in locations) {
         MAURLocation *bgloc = [MAURLocation fromCLLocation:location];
+        bgloc.provider = @"gps";
+        bgloc.locationProvider = @(DISTANCE_FILTER_PROVIDER);
 
         // test the age of the location measurement to determine if the measurement is cached
         // in most cases you will not want to rely on cached measurements
@@ -268,8 +273,8 @@ enum {
 
         MAURLocation *stationaryLocation = [bestLocation copy];
         stationaryLocation.radius = _config.stationaryRadius;
-        stationaryLocation.time = stationarySince;
         [self startMonitoringStationaryRegion:stationaryLocation];
+        stationaryLocation.time = bestLocation.time ?: stationarySince;
         // fire onStationary @event for Javascript.
         [super.delegate onStationaryChanged:stationaryLocation];
     } else if (isAcquiringSpeed) {
@@ -290,7 +295,7 @@ enum {
 
         // We should have a good sample for speed now, power down our GPS as configured by user.
         isAcquiringSpeed = NO;
-        locationManager.desiredAccuracy = _config.desiredAccuracy.integerValue;
+        locationManager.desiredAccuracy = [_config decodeDesiredAccuracy];
         locationManager.distanceFilter = [self calculateDistanceFilter:[bestLocation.speed floatValue]];
         [self startUpdatingLocation];
 
@@ -355,6 +360,11 @@ enum {
 
     switch(error.code) {
         case kCLErrorLocationUnknown:
+            // Apple documents kCLErrorLocationUnknown as a temporary inability
+            // to obtain a fix while CoreLocation keeps retrying. Do not treat
+            // it as a fatal error that aborts tracking startup.
+            DDLogDebug(@"%@ transient location unknown error; waiting for next fix", TAG);
+            return;
         case kCLErrorNetwork:
         case kCLErrorRegionMonitoringDenied:
         case kCLErrorRegionMonitoringSetupDelayed:
@@ -521,11 +531,12 @@ enum {
 - (void) onDestroy {
     DDLogInfo(@"Destroying %@ ", TAG);
     [self onStop:nil];
+    locationManager.delegate = nil;
 }
 
 - (void) dealloc
 {
-    //    locationController.delegate = nil;
+    locationManager.delegate = nil;
 }
 
 @end

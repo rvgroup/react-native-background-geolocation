@@ -129,13 +129,18 @@ static NSString * const Domain = @"com.marianhello";
 
 - (void) onLocationsChanged:(NSArray*)locations
 {
-    if (lastMotionType == MotionTypeNotMoving) {
+    if (lastMotionType == MotionTypeNotMoving && locations.count > 0) {
         [self stopTracking];
-        [self.delegate onStationaryChanged:[MAURLocation fromCLLocation:[locations lastObject]]];
+        MAURLocation *stationary = [MAURLocation fromCLLocation:[locations lastObject]];
+        stationary.provider = @"gps";
+        stationary.locationProvider = @(ACTIVITY_PROVIDER);
+        [self.delegate onStationaryChanged:stationary];
     }
 
     for (CLLocation *location in locations) {
         MAURLocation *bgloc = [MAURLocation fromCLLocation:location];
+        bgloc.provider = @"gps";
+        bgloc.locationProvider = @(ACTIVITY_PROVIDER);
         [self.delegate onLocationChanged:bgloc];
     }
 }
@@ -197,6 +202,12 @@ static NSString * const Domain = @"com.marianhello";
 - (void) onDestroy {
     DDLogInfo(@"Destroying %@ ", TAG);
     [self onStop:nil];
+    if (locationManager.delegate == self) {
+        locationManager.delegate = nil;
+    }
+    if ([SOMotionDetector sharedInstance].delegate == self) {
+        [SOMotionDetector sharedInstance].delegate = nil;
+    }
 }
 
 @end

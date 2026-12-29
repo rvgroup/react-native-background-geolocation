@@ -16,6 +16,8 @@ import android.content.IntentFilter;
 import android.location.Location;
 import android.media.AudioManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.widget.Toast;
 
@@ -50,13 +52,18 @@ public abstract class AbstractLocationProvider implements LocationProvider {
 
     @Override
     public void onCreate() {
-        toneGenerator = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100);
+        // ToneGenerator is allocated lazily only when debug tones are actually enabled,
+        // avoiding AudioServer initialization failures in background services.
     }
 
     @Override
     public void onDestroy() {
         if (toneGenerator != null) {
-            toneGenerator.release();
+            try {
+                toneGenerator.release();
+            } catch (Exception ex) {
+                logger.warn("ToneGenerator release failed: {}", ex.getMessage());
+            }
             toneGenerator = null;
         }
     }
@@ -94,7 +101,14 @@ public abstract class AbstractLocationProvider implements LocationProvider {
      * @param receiver
      */
     protected void unregisterReceiver (BroadcastReceiver receiver) {
-        mContext.unregisterReceiver(receiver);
+        if (receiver == null || mContext == null) {
+            return;
+        }
+        try {
+            mContext.unregisterReceiver(receiver);
+        } catch (IllegalArgumentException ignored) {
+            // Receiver was already unregistered or never registered.
+        }
     }
 
     /**
@@ -157,15 +171,24 @@ public abstract class AbstractLocationProvider implements LocationProvider {
         }
     }
 
-    protected void showDebugToast (String text) {
-        if (mConfig != null && mConfig.isDebugging()) {
-            Toast.makeText(mContext, text, Toast.LENGTH_LONG).show();
+    protected void showDebugToast (final String text) {
+        if (mConfig != null && mConfig.isDebugging() && mContext != null) {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                Toast.makeText(mContext, text, Toast.LENGTH_LONG).show();
+            } else {
+                new Handler(Looper.getMainLooper()).post(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(mContext, text, Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
         }
     }
 
     public Boolean hasMockLocationsEnabled() {
         try {
-            return Settings.Secure.getString(mContext.getContentResolver(), android.provider.Settings.Secure.ALLOW_MOCK_LOCATION).equals("1");
+            return "1".equals(Settings.Secure.getString(mContext.getContentResolver(), android.provider.Settings.Secure.ALLOW_MOCK_LOCATION));
         } catch (Exception e) {
              return false;
         }
@@ -176,9 +199,22 @@ public abstract class AbstractLocationProvider implements LocationProvider {
      * @param name toneGenerator
      */
     protected void playDebugTone (int name) {
-        if (toneGenerator == null || mConfig == null || !mConfig.isDebugging()) return;
+        if (mConfig == null || !mConfig.isDebugging()) return;
+
+        if (toneGenerator == null) {
+            try {
+                toneGenerator = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100);
+            } catch (Exception ex) {
+                logger.warn("Unable to initialize ToneGenerator: {}", ex.getMessage());
+                return;
+            }
+        }
 
         int duration = 1000;
-        toneGenerator.startTone(name, duration);
+        try {
+            toneGenerator.startTone(name, duration);
+        } catch (Exception ex) {
+            logger.warn("Unable to play debug tone: {}", ex.getMessage());
+        }
     }
 }

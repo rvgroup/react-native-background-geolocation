@@ -136,6 +136,9 @@ public class LocationManager {
         final long minLocationTime = System.currentTimeMillis() - maximumAge;
         final android.location.LocationManager locationManager =
                 (android.location.LocationManager) mContext.getSystemService(Context.LOCATION_SERVICE);
+        if (locationManager == null) {
+            throw new TimeoutException("LocationManager system service is unavailable");
+        }
 
         Location lastKnownGPSLocation = locationManager.getAllProviders().contains(android.location.LocationManager.GPS_PROVIDER)
                 ? locationManager.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER) : null;
@@ -149,11 +152,32 @@ public class LocationManager {
             return lastKnownNetworkLocation;
         }
 
-        String provider = findProvider(locationManager, enableHighAccuracy);
-        if (provider == null) {
+        String primaryProvider = findProvider(locationManager, enableHighAccuracy, null);
+        if (primaryProvider == null) {
             throw new TimeoutException("No enabled location provider is available");
         }
 
+        final long deadline = System.currentTimeMillis() + timeout;
+        Location location = requestSingleFix(locationManager, primaryProvider, timeout);
+        if (location != null) {
+            return location;
+        }
+
+        // If the primary provider (e.g. GPS indoors) returned null before the
+        // deadline, try a secondary provider (fused/network) with remaining time.
+        long remaining = deadline - System.currentTimeMillis();
+        if (remaining > 0) {
+            String fallbackProvider = findProvider(locationManager, false, primaryProvider);
+            if (fallbackProvider != null) {
+                return requestSingleFix(locationManager, fallbackProvider, remaining);
+            }
+        }
+        return null;
+    }
+
+    @SuppressLint("MissingPermission")
+    private Location requestSingleFix(android.location.LocationManager locationManager, String provider, long timeoutMs)
+            throws InterruptedException, TimeoutException {
         final CountDownLatch latch = new CountDownLatch(1);
         final AtomicReference<Location> result = new AtomicReference<>();
         final CancellationSignal cancellation = new CancellationSignal();
@@ -169,7 +193,7 @@ public class LocationManager {
                         latch.countDown();
                     });
 
-            if (!latch.await(timeout, TimeUnit.MILLISECONDS)) {
+            if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
                 throw new TimeoutException();
             }
             return result.get();
@@ -180,21 +204,23 @@ public class LocationManager {
         }
     }
 
-    private String findProvider(android.location.LocationManager locationManager, boolean enableHighAccuracy) {
-        boolean gpsEnabled = locationManager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER);
-        boolean networkEnabled = locationManager.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER);
+    private String findProvider(android.location.LocationManager locationManager, boolean enableHighAccuracy, String excludeProvider) {
+        boolean gpsEnabled = !android.location.LocationManager.GPS_PROVIDER.equals(excludeProvider)
+                && locationManager.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER);
+        boolean networkEnabled = !android.location.LocationManager.NETWORK_PROVIDER.equals(excludeProvider)
+                && locationManager.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER);
+        boolean fusedEnabled = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                && !android.location.LocationManager.FUSED_PROVIDER.equals(excludeProvider)
+                && locationManager.isProviderEnabled(android.location.LocationManager.FUSED_PROVIDER);
 
         if (enableHighAccuracy) {
             if (gpsEnabled) return android.location.LocationManager.GPS_PROVIDER;
+            if (fusedEnabled) return android.location.LocationManager.FUSED_PROVIDER;
             if (networkEnabled) return android.location.LocationManager.NETWORK_PROVIDER;
         } else {
+            if (fusedEnabled) return android.location.LocationManager.FUSED_PROVIDER;
             if (networkEnabled) return android.location.LocationManager.NETWORK_PROVIDER;
             if (gpsEnabled) return android.location.LocationManager.GPS_PROVIDER;
-        }
-
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
-                && locationManager.isProviderEnabled(android.location.LocationManager.FUSED_PROVIDER)) {
-            return android.location.LocationManager.FUSED_PROVIDER;
         }
 
         return null;

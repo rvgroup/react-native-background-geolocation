@@ -62,6 +62,7 @@ public class BackgroundGeolocationFacade {
     private boolean mLocationModeChangeReceiverRegistered = false;
     private static volatile boolean mIsPaused = false;
     private static volatile boolean mIsStarted = false;
+    private static volatile boolean sUiActive = false;
     private long mStartGeneration;
     private String mHeadlessTaskRunnerClass;
 
@@ -100,7 +101,9 @@ public class BackgroundGeolocationFacade {
     private BroadcastReceiver serviceBroadcastReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
             Bundle bundle = intent.getExtras();
+            if (bundle == null) return;
             int action = bundle.getInt("action");
 
             switch (action) {
@@ -108,7 +111,9 @@ public class BackgroundGeolocationFacade {
                     logger.debug("Received MSG_ON_LOCATION");
                     bundle.setClassLoader(LocationServiceImpl.class.getClassLoader());
                     BackgroundLocation location = (BackgroundLocation) bundle.getParcelable("payload");
-                    mDelegate.onLocationChanged(location);
+                    if (location != null && mDelegate != null) {
+                        mDelegate.onLocationChanged(location);
+                    }
                     return;
                 }
 
@@ -116,8 +121,12 @@ public class BackgroundGeolocationFacade {
                     logger.debug("Received MSG_ON_STATIONARY");
                     bundle.setClassLoader(LocationServiceImpl.class.getClassLoader());
                     BackgroundLocation location = (BackgroundLocation) bundle.getParcelable("payload");
-                    mStationaryLocation = location;
-                    mDelegate.onStationaryChanged(location);
+                    if (location != null) {
+                        mStationaryLocation = location;
+                        if (mDelegate != null) {
+                            mDelegate.onStationaryChanged(location);
+                        }
+                    }
                     return;
                 }
 
@@ -125,16 +134,20 @@ public class BackgroundGeolocationFacade {
                     logger.debug("Received MSG_ON_ACTIVITY");
                     bundle.setClassLoader(LocationServiceImpl.class.getClassLoader());
                     BackgroundActivity activity = (BackgroundActivity) bundle.getParcelable("payload");
-                    mDelegate.onActivityChanged(activity);
+                    if (activity != null && mDelegate != null) {
+                        mDelegate.onActivityChanged(activity);
+                    }
                     return;
                 }
 
                 case LocationServiceImpl.MSG_ON_ERROR: {
                     logger.debug("Received MSG_ON_ERROR");
                     Bundle errorBundle = bundle.getBundle("payload");
-                    Integer errorCode = errorBundle.getInt("code");
-                    String errorMessage = errorBundle.getString("message");
-                    mDelegate.onError(new PluginException(errorMessage, errorCode));
+                    if (errorBundle != null && mDelegate != null) {
+                        Integer errorCode = errorBundle.getInt("code");
+                        String errorMessage = errorBundle.getString("message");
+                        mDelegate.onError(new PluginException(errorMessage, errorCode));
+                    }
                     return;
                 }
 
@@ -196,7 +209,11 @@ public class BackgroundGeolocationFacade {
 
         Context context = getContext();
         if (context != null) {
-            context.unregisterReceiver(locationModeChangeReceiver);
+            try {
+                context.unregisterReceiver(locationModeChangeReceiver);
+            } catch (IllegalArgumentException ignored) {
+                // Already unregistered.
+            }
         }
         mLocationModeChangeReceiverRegistered = false;
     }
@@ -230,6 +247,7 @@ public class BackgroundGeolocationFacade {
                 synchronized (BackgroundGeolocationFacade.this) {
                     if (generation != mStartGeneration) return;
                     logger.info("User granted requested permissions");
+                    sUiActive = true;
                     registerLocationModeChangeReceiver();
                     registerServiceBroadcast();
                     startBackgroundService();
@@ -268,22 +286,30 @@ public class BackgroundGeolocationFacade {
         }
     }
 
-    public void resume() {
+    public synchronized void resume() {
         mIsPaused = false;
+        sUiActive = true;
+        // Re-attach receivers if the Activity was previously destroyed (e.g. Back button)
+        // while the process and tracking service remained alive.
+        if (isRunning() || getIsStartedFlag()) {
+            registerLocationModeChangeReceiver();
+            registerServiceBroadcast();
+        }
         mService.stopHeadlessTask();
-        if (!getConfig().getStartForeground()) {
+        if (!Boolean.TRUE.equals(getConfig().getStartForeground())) {
             mService.stopForeground();
         }
     }
 
     public synchronized void destroy() {
         ++mStartGeneration;
+        sUiActive = false;
         logger.info("Destroying plugin");
 
         unregisterLocationModeChangeReceiver();
         unregisterServiceBroadcast();
 
-        if (getConfig().getStopOnTerminate()) {
+        if (Boolean.TRUE.equals(getConfig().getStopOnTerminate())) {
             stopBackgroundService();
         } else {
             mService.startHeadlessTask();
@@ -495,6 +521,14 @@ public class BackgroundGeolocationFacade {
 
     public static boolean isStarted() {
         return mIsStarted;
+    }
+
+    /**
+     * Returns true while a UI / React lifecycle client is actively attached and
+     * subscribed to {@link LocalBroadcastManager} service events.
+     */
+    public static boolean isUiActive() {
+        return sUiActive;
     }
 
     /**

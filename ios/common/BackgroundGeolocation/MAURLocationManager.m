@@ -31,11 +31,14 @@ static NSString *const Domain = @"com.marianhello";
     if (self != nil) {
         locationManager = [[CLLocationManager alloc] init];
 
-        if (SYSTEM_VERSION_GREATER_THAN_OR_EQUAL_TO(@"9.0")) {
-            locationManager.allowsBackgroundLocationUpdates = YES;
-        }
-        if (@available(iOS 11.0, *)) {
-            locationManager.showsBackgroundLocationIndicator = YES;
+        NSArray *backgroundModes = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"UIBackgroundModes"];
+        if ([backgroundModes containsObject:@"location"]) {
+            if (SYSTEM_VERSION_GREATER_THAN_OR_EQUAL_TO(@"9.0")) {
+                locationManager.allowsBackgroundLocationUpdates = YES;
+            }
+            if (@available(iOS 11.0, *)) {
+                locationManager.showsBackgroundLocationIndicator = YES;
+            }
         }
 
         locationManager.delegate = self;
@@ -204,6 +207,10 @@ static NSString *const Domain = @"com.marianhello";
 
 - (void) locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error
 {
+    if (error.code == kCLErrorLocationUnknown) {
+        // Temporary error while CoreLocation keeps acquiring a fix.
+        return;
+    }
     if (self.delegate && [self.delegate respondsToSelector:@selector(onError:)]) {
         NSDictionary *errorDictionary = @{
                                           NSUnderlyingErrorKey : error

@@ -23,6 +23,8 @@ import java.io.OutputStream;
 
 public class HttpPostService {
     public static final int BUFFER_SIZE = 1024;
+    public static final int CONNECT_TIMEOUT_MS = 15000;
+    public static final int READ_TIMEOUT_MS = 30000;
 
     private String mUrl;
     private HttpURLConnection mHttpURLConnection;
@@ -72,6 +74,8 @@ public class HttpPostService {
         byte[] payload = (body != null ? body : "").getBytes(StandardCharsets.UTF_8);
         HttpURLConnection conn = this.openConnection();
         try {
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setDoOutput(true);
             conn.setFixedLengthStreamingMode(payload.length);
             conn.setRequestMethod("POST");
@@ -99,22 +103,28 @@ public class HttpPostService {
     }
 
     public int postJSONFile(File file, Map headers, UploadingProgressListener listener) throws IOException {
+        final long fileLength = file.length();
         try (FileInputStream stream = new FileInputStream(file)) {
-            return postJSONFile(stream, headers, listener);
+            return postJSONFile(stream, fileLength, headers, listener);
         }
     }
 
     public int postJSONFile(InputStream stream, Map headers, UploadingProgressListener listener) throws IOException {
+        return postJSONFile(stream, stream.available(), headers, listener);
+    }
+
+    private int postJSONFile(InputStream stream, long streamSize, Map headers, UploadingProgressListener listener) throws IOException {
         if (headers == null) {
             headers = new HashMap();
         }
 
-        final long streamSize = stream.available();
         HttpURLConnection conn = this.openConnection();
         try {
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setDoInput(false);
             conn.setDoOutput(true);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+            if (streamSize > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
                 conn.setFixedLengthStreamingMode(streamSize);
             } else {
                 conn.setChunkedStreamingMode(0);
@@ -140,8 +150,8 @@ public class HttpPostService {
                     os.write(buffer, 0, bytesRead);
                     os.flush();
                     progress += bytesRead;
-                    int percentage = (int) ((progress * 100L) / streamSize);
-                    if (listener != null) {
+                    if (listener != null && streamSize > 0) {
+                        int percentage = (int) Math.min(100L, (progress * 100L) / streamSize);
                         listener.onProgress(percentage);
                     }
                 }
